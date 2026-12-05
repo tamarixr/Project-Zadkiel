@@ -1,3 +1,5 @@
 - Record queued input timestamps and button dispatches.
 - Add a standalone timing search, snapshot ring and replay tests.
 - Run core tests in Windows CI before building the mod.
+- Add an optional native state and checkpoint audit.
+- Compare restored command traces and report the first difference.

@@ -55,3 +55,9 @@ TODO: implement complete native snapshots. Include both players, held inputs, ga
 The standalone search orders candidates by distance, preferring positive offsets on ties. Late offsets are disabled by default. It simulates from the earliest affected tick through the present and the lookahead horizon, accepts completion, shifts known paired releases, and returns the original timeline on budget abort. It requires the caller to supply an owned simulation state and the correct input timeline. No game adapter, independent release search, live scheduler, rescue hook, overlay or config UI exists yet. The longest-survival fallback is experimental. The cooperative budget cannot interrupt an individual step.
 
 No phase has passed its full in-game acceptance criteria.
+
+## Native audit update
+
+The optional snapshot audit records owned scalar observations after native command processing, including both players, held buttons, RNG, camera, time warp, selected active object transforms and disable flags, and effect counts. It logs real game checkpoint creation and restoration without initiating either operation. Checkpoint payload counts and before/after attempt counts are recorded. The Python comparator checks two restored epochs for exact equality of the observed subset and matching dispatched inputs over 10,001 command observations. It does not assume command observations are full ticks.
+
+The game adapter still lacks complete trigger/effect state, collision caches, inactive object state, actual full-step identification, transactional restoration and side-effect suppression. Native headless simulation is not enabled. The audit is opt-in and does not change inputs. A matching audit is insufficient to close steps 4–6. Windows compilation and in-game traces are required before expanding to native writes.
