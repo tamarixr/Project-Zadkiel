@@ -1,0 +1,9 @@
+{
+  "geode": "6.1.0",
+  "gd": {"win": "2.2091"},
+  "id": "tamarixr.zadkiel",
+  "name": "Zadkiel",
+  "version": "v0.1.0-alpha.1",
+  "developer": "angel",
+  "description": "Physics timing trace for testing. No input correction yet."
+}

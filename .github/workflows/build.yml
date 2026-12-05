@@ -1,0 +1,30 @@
+name: Build
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test trace analyzer
+        run: python -m unittest discover -s tests -v
+      - name: Test timing core
+        run: |
+          cmake -S core -B core-build
+          cmake --build core-build --config Release
+          ctest --test-dir core-build -C Release --output-on-failure
+      - name: Build
+        id: build
+        uses: geode-sdk/build-geode-mod@main
+        with:
+          sdk: given
+          target: Win64
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Zadkiel-Windows
+          path: ${{ steps.build.outputs.build-output }}/*.geode
+          if-no-files-found: error

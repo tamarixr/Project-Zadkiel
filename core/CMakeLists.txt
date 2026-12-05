@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.21)
+project(ZadkielCoreTests LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+enable_testing()
+add_executable(zadkiel-core-test ../tests/core.cpp)
+add_test(NAME core COMMAND zadkiel-core-test)
