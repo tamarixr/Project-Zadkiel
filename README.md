@@ -6,7 +6,7 @@ The game mod traces physics commands and input queues. It does not predict survi
 
 ## Build
 
-Install the Geode CLI, SDK and Windows C++ build tools. Select SDK 6.1.0 and run `geode build`. The previous Windows build passed CI.
+Install the Geode CLI, SDK and Windows C++ build tools. Select SDK 6.1.0 and run `geode build`. Alpha.2 passed Windows CI. Alpha.3 compiled but failed at link time. Alpha.4 removes inline thread-local storage for the ghost journal and historical checkpoint deque; the new build is unverified.
 
 ## Tests
 
@@ -34,7 +34,7 @@ python tools/compare_binary.py path/to/native-audit.bin --epoch-a 1 --epoch-b 2 
 
 Use the listed restore epochs for the same checkpoint. Omit --require-script for an unscripted comparison. Scripted checkpoint test injects one jump at command offsets 120 and 132 after each restore, once ordinary command progression has been observed. Do not click during the replay. Other inputs cancel the script. The audit keeps attempt count and record seed as metadata; the random seed is still compared.
 
-One-step delay test defers eligible player 1 jump presses and releases by one command call. It only operates in classic single-player practice mode after three ordinary calls with index increments of two. It delivers at the next command entry, not at a proven identical native input phase. Disable Scripted checkpoint test when testing delay. Use a short local level, test taps and holds, then die, pause and restart. The log records delay_request and delay_deliver. The delay is fixed, not a survivability prediction.
+One-step delay test defers eligible player 1 jump presses and releases by one command call. It only operates in classic single-player practice mode after three ordinary calls with index increments of two. Alpha.4 delivers pending input at the queued-input phase or before the first native player update if no queue call occurs. A missed boundary flushes pending input. Disable Scripted checkpoint test when testing delay. Use a short local level, test taps and holds, then die, pause and restart. The log records delay_request and delay_deliver. The delay is fixed, not a survivability prediction.
 
 The binary audit is limited to 256 MiB and 60,000 command observations, with 64 active objects and 64 queued inputs per observation. It flushes periodically and on level exit. It compares an incomplete state subset. Native speculative simulation, adaptive correction and late correction are not implemented.
 
@@ -45,3 +45,13 @@ Enable Adaptive early correction (experimental), and disable One-step delay test
 This path uses shared level collision data. The object activation journal and live-state audit do not prove full isolation. No native runtime test has been done on this version. Portals, triggers, slopes, dual mode, other gamemodes, time warp and half-step input are not supported. The predictor assumes the last held state remains held after the tested event. Late correction and death rescue are not implemented. Do not treat corrected runs as unassisted completions.
 
 Ghost construction, state-copy and collision techniques are based on [Afterflow](https://github.com/afterflow-gd/afterflow), MIT, by prsevend. Its license is in third-party/afterflow-LICENSE.txt.
+
+## Alpha.4
+
+Early window, horizon and budget are configurable. Extended static gamemodes and basic yellow/pink/red orb and pad prediction are optional and unverified. Slopes, moving objects, portals, dual and arbitrary triggers are still unsupported. The game checks actual activation eligibility; touched activation flags are journaled and restored.
+
+The historical replay audit captures up to nine native player checkpoints and actual jump events at ordinary command boundaries. It loads an earlier checkpoint into the ghost, first checks exact observed player-state equality during baseline replay, and then tests earlier input candidates. Candidate results are logged only. It never writes historical state into the live player or suppresses real deaths. Keep the audit off when playing outside a simple static cube test level. Native player checkpoint save and load have not yet been verified in this use.
+
+The optional HUD displays prediction attempts, scheduled corrections and raw fallbacks. Scheduled corrections can be cancelled by a lifecycle change. Early correction remains opt-in. The native state comparison covers only the observed subset, not every mutable game object.
+
+The alpha.4 release search tries the earlier press's delay first when possible, then falls back to raw input and smaller offsets. A release arriving while its press is still queued keeps that offset; this case is not separately simulated.

@@ -7,3 +7,7 @@
 - Add a fixed one-step jump delay test and scripted checkpoint input test.
 - Add experimental adaptive early correction for static cube practice levels.
 - Fall back to raw input when the ghost predictor cannot verify survival.
+- Add configurable correction windows, horizon, budget and a prediction HUD.
+- Add experimental static gamemodes and basic orb/pad prediction.
+- Test historical input candidates using native player checkpoint replay.
+- Fix the ghost journal's LLVM link failure and deliver queued inputs at the native input phase.

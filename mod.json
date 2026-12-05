@@ -5,7 +5,7 @@
   },
   "id": "tamarixr.zadkiel",
   "name": "Zadkiel",
-  "version": "v0.1.0-alpha.3",
+  "version": "v0.1.0-alpha.4",
   "developer": "angel",
   "description": "Experimental practice-mode input prediction and physics audit.",
   "settings": {
@@ -29,7 +29,63 @@
     },
     "adaptive-early": {
       "name": "Adaptive early correction (experimental)",
-      "description": "Predict jump presses and releases on static cube practice levels. Disable the fixed delay and scripted tests first.",
+      "description": "Predict presses and releases in supported practice levels. Disable diagnostic input tests first.",
+      "type": "bool",
+      "default": false
+    },
+    "early-window": {
+      "name": "Early window",
+      "description": "Maximum positive command offset.",
+      "type": "int",
+      "default": 3,
+      "min": 0,
+      "max": 24
+    },
+    "survival-horizon": {
+      "name": "Survival horizon",
+      "description": "Required surviving ordinary commands after the input.",
+      "type": "int",
+      "default": 24,
+      "min": 1,
+      "max": 120
+    },
+    "prediction-budget": {
+      "name": "Prediction budget (ms)",
+      "description": "Cooperative budget per prediction.",
+      "type": "int",
+      "default": 2,
+      "min": 1,
+      "max": 10
+    },
+    "extended-modes": {
+      "name": "Extended static gamemodes (experimental)",
+      "description": "Allow non-cube modes on static levels. Does not support mode changes or dual.",
+      "type": "bool",
+      "default": false
+    },
+    "basic-interactions": {
+      "name": "Basic orb and pad prediction (experimental)",
+      "description": "Allow yellow, pink and red orbs and pads. Other interactions remain unsupported.",
+      "type": "bool",
+      "default": false
+    },
+    "late-replay-audit": {
+      "name": "Historical replay audit",
+      "description": "Test earlier input candidates on a ghost after early search fails. Does not change the live timeline.",
+      "type": "bool",
+      "default": false
+    },
+    "late-window": {
+      "name": "Historical replay depth",
+      "description": "Maximum earlier commands to test in the audit.",
+      "type": "int",
+      "default": 3,
+      "min": 1,
+      "max": 8
+    },
+    "show-overlay": {
+      "name": "Prediction overlay",
+      "description": "Show prediction and scheduled correction counts.",
       "type": "bool",
       "default": false
     }

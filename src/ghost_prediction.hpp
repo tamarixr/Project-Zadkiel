@@ -9,6 +9,8 @@
 #include <chrono>
 #include <vector>
 #include <utility>
+#include <Geode/binding/RingObject.hpp>
+#include <cstdint>
 #include "native_snapshot.hpp"
 #include "../core/prediction.hpp"
 
@@ -19,7 +21,21 @@ inline thread_local PlayerObject* player = nullptr;
 inline thread_local cocos2d::CCLayer* layer = nullptr;
 inline thread_local PlayLayer* owner = nullptr;
 inline thread_local bool running = false, dead = false, unsupported = false, failed = false;
-inline thread_local std::vector<std::pair<GameObject*, bool>> journal;
+struct ObjectState {
+    GameObject* object;
+    EffectGameObject* effect;
+    bool activated, effectActivated, p1, p2, animation;
+};
+static std::vector<ObjectState> journal;
+inline thread_local bool interactions = false;
+inline thread_local unsigned ghostChildren = 0;
+inline unsigned setting(char const* key, unsigned lo, unsigned hi) {
+    auto value = Mod::get()->getSettingValue<std::int64_t>(key);
+    return static_cast<unsigned>(std::clamp(value, static_cast<std::int64_t>(lo), static_cast<std::int64_t>(hi)));
+}
+inline unsigned earlyWindow() { return setting("early-window", 0, 24); }
+inline unsigned horizon() { return setting("survival-horizon", 1, 120); }
+inline std::chrono::milliseconds budget() { return std::chrono::milliseconds(setting("prediction-budget", 1, 10)); }
 inline std::vector<Hook*> guards;
 inline bool guardMissing = false;
 
@@ -37,31 +53,74 @@ inline bool staticType(GameObject* o) {
         (o->m_objectType == GameObjectType::Solid || o->m_objectType == GameObjectType::Hazard ||
          o->m_objectType == GameObjectType::Decoration);
 }
+inline bool interactionType(GameObject* o) {
+    if (!o) return false;
+    switch (o->m_objectType) {
+        case GameObjectType::YellowJumpPad:
+        case GameObjectType::PinkJumpPad:
+        case GameObjectType::RedJumpPad:
+        case GameObjectType::YellowJumpRing:
+        case GameObjectType::PinkJumpRing:
+        case GameObjectType::RedJumpRing:
+            return true;
+        default: return false;
+    }
+}
+inline bool allowed(GameObject* o) {
+    return staticType(o) || (interactions && interactionType(o));
+}
 inline bool supported(PlayLayer& play, Clock::time_point deadline) {
     auto* p = play.m_player1;
-    if (!p || p->m_isDead || p->m_isShip || p->m_isBird || p->m_isBall || p->m_isDart ||
-        p->m_isRobot || p->m_isSpider || p->m_isSwing || p->m_isDashing ||
+    bool extended = Mod::get()->getSettingValue<bool>("extended-modes");
+    if (!p || p->m_isDead || (!extended && (p->m_isShip || p->m_isBird || p->m_isBall ||
+        p->m_isDart || p->m_isRobot || p->m_isSpider || p->m_isSwing)) || p->m_isDashing ||
         p->m_isOnSlope || p->m_isSideways || p->m_isGoingLeft || p->m_affectedByForces ||
-        (p->m_touchingRings && p->m_touchingRings->count()) || !play.m_objects ||
+        p->m_isLocked || p->m_controlsDisabled ||
+        (!interactions && p->m_touchingRings && p->m_touchingRings->count()) || !play.m_objects ||
         play.m_objects->count() > 2048) return false;
     for (auto* object : CCArrayExt<GameObject*>(play.m_objects)) {
-        if (Clock::now() >= deadline || !staticType(object)) return false;
+        if (Clock::now() >= deadline || !allowed(object)) return false;
     }
     return true;
 }
 inline void restoreObjects() {
-    for (auto const& [object, activated] : journal) object->m_isActivated = activated;
+    for (auto const& entry : journal) {
+        entry.object->m_isActivated = entry.activated;
+        if (entry.effect) {
+            entry.effect->m_activated = entry.effectActivated;
+            entry.effect->m_activatedByPlayer1 = entry.p1;
+            entry.effect->m_activatedByPlayer2 = entry.p2;
+            entry.effect->m_animationTriggered = entry.animation;
+        }
+    }
     journal.clear();
 }
 inline bool remember(GameObject* object) {
-    if (std::any_of(journal.begin(), journal.end(), [&](auto const& e){return e.first == object;})) return true;
+    if (!object) { unsupported = true; return false; }
+    if (std::any_of(journal.begin(), journal.end(), [&](auto const& e){return e.object == object;})) return true;
     if (journal.size() >= 512) { unsupported = true; return false; }
-    journal.emplace_back(object, object->m_isActivated);
+    auto* effect = interactionType(object) ? typeinfo_cast<EffectGameObject*>(object) : nullptr;
+    if (interactionType(object) && !effect) { unsupported = true; return false; }
+    journal.push_back({object, effect, object->m_isActivated,
+        effect && effect->m_activated, effect && effect->m_activatedByPlayer1,
+        effect && effect->m_activatedByPlayer2, effect && effect->m_animationTriggered});
     return true;
 }
 struct Scope {
     Scope() { running = true; dead = unsupported = false; journal.clear(); }
-    ~Scope() { restoreObjects(); running = false; }
+    ~Scope() {
+        restoreObjects();
+        if (player) player->stopAllActions();
+        if (layer && player) {
+            auto* children = layer->getChildren();
+            while (children && children->count() > ghostChildren) {
+                auto* node = static_cast<cocos2d::CCNode*>(children->lastObject());
+                if (node == player) break;
+                layer->removeChild(node, true);
+            }
+        }
+        running = false;
+    }
 };
 inline void drop() {
     if (player) {
@@ -75,6 +134,7 @@ inline void drop() {
         layer = nullptr;
     }
     owner = nullptr;
+    ghostChildren = 0;
 }
 inline bool prepare(PlayLayer& play) {
     if (player && owner == &play) return true;
@@ -91,6 +151,7 @@ inline bool prepare(PlayLayer& play) {
     player->unscheduleUpdate();
     player->stopAllActions();
     layer->addChild(player);
+    ghostChildren = layer->getChildrenCount();
     return true;
 }
 inline void copy(PlayerObject& dst, PlayerObject& src) {
@@ -181,57 +242,115 @@ inline void copy(PlayerObject& dst, PlayerObject& src) {
     dst.m_stateFlipGravity = src.m_stateFlipGravity;
     dst.m_stateNoAutoJump = src.m_stateNoAutoJump;
     dst.m_stateScale = src.m_stateScale;
+    dst.m_prevCollisionBottom = src.m_prevCollisionBottom;
+    dst.m_prevCollisionTop = src.m_prevCollisionTop;
+    dst.m_isBallRotating = src.m_isBallRotating;
+    dst.m_rotationSpeed = src.m_rotationSpeed;
+    dst.m_rotateSpeed = src.m_rotateSpeed;
+    dst.m_ballSpinning = src.m_ballSpinning;
+    dst.m_gameModeChangedTime = src.m_gameModeChangedTime;
+    dst.m_ringJumpedSincePress = src.m_ringJumpedSincePress;
+    dst.m_hasStartedFalling = src.m_hasStartedFalling;
+    dst.m_landedSinceFlip = src.m_landedSinceFlip;
+    dst.m_usedRingThisStep = src.m_usedRingThisStep;
+    dst.m_lastSlopeSnapY = src.m_lastSlopeSnapY;
+    dst.m_statePreJump = src.m_statePreJump;
+    dst.m_slopeResnapped = src.m_slopeResnapped;
+    dst.m_reverseSyncStep = src.m_reverseSyncStep;
+    dst.m_dashX = src.m_dashX;
+    dst.m_dashY = src.m_dashY;
+    dst.m_dashAngle = src.m_dashAngle;
+    dst.m_dashStartTime = src.m_dashStartTime;
+    dst.m_dashRing = src.m_dashRing;
+    dst.m_dashFireFrame = src.m_dashFireFrame;
+    dst.m_shipRotation = src.m_shipRotation;
+    dst.m_lastPortalPos = src.m_lastPortalPos;
+    dst.m_touchingGround = src.m_touchingGround;
+    dst.m_isRising = src.m_isRising;
+    dst.m_lastGroundXDeltaTime = src.m_lastGroundXDeltaTime;
+    dst.m_isLocked = src.m_isLocked;
+    dst.m_controlsDisabled = src.m_controlsDisabled;
+    dst.m_lastActivatedPortal = src.m_lastActivatedPortal;
+    dst.m_isSecondPlayer = src.m_isSecondPlayer;
+    dst.m_diagonalYStep = src.m_diagonalYStep;
+    dst.m_forcedSlopeSlide = src.m_forcedSlopeSlide;
+    dst.m_isSliding = src.m_isSliding;
+    dst.m_isOnIce = src.m_isOnIce;
+    dst.m_wasTouchingGround = src.m_wasTouchingGround;
+    dst.m_isMoving = src.m_isMoving;
+    dst.m_fallStartY = src.m_fallStartY;
+    dst.m_isOutOfBounds = src.m_isOutOfBounds;
+    if (interactions && src.m_touchingRings && src.m_touchingRings->count()) {
+        if (!dst.m_touchingRings || dst.m_touchingRings == src.m_touchingRings) {
+            unsupported = true;
+            return;
+        }
+        dst.m_touchingRings->removeAllObjects();
+        for (auto* ring : CCArrayExt<RingObject*>(src.m_touchingRings)) {
+            if (!interactionType(ring) || !remember(ring)) { unsupported = true; return; }
+            dst.m_touchingRings->addObject(ring);
+        }
+    }
     dst.stopAllActions();
 }
 inline void clearCollisions(PlayerObject& p) {
     for (auto* log : {p.m_collisionLogTop, p.m_collisionLogBottom, p.m_collisionLogLeft, p.m_collisionLogRight})
         if (log) log->removeAllObjects();
 }
+inline Probe step(PlayLayer& play) {
+    constexpr float dt = 1.f / 240.f;
+    player->update(dt);
+    if (!dead && !unsupported) player->updateRotation(dt);
+    if (!dead && !unsupported) {
+        clearCollisions(*player);
+        play.checkCollisions(player, dt, false);
+    }
+    if (unsupported) return Probe::unavailable;
+    if (dead || player->m_isDead || player->m_isOutOfBounds) return Probe::dies;
+    return Probe::survives;
+}
 inline Probe run(PlayLayer& play, bool down, unsigned delay, unsigned horizon, Clock::time_point deadline) {
     Scope scope;
     if (!prepare(play) || unsupported || dead) return Probe::unavailable;
     copy(*player, *play.m_player1);
     if (unsupported || dead) return Probe::unavailable;
-    constexpr float dt = 1.f / 240.f;
     for (unsigned tick = 0; tick < delay+horizon; ++tick) {
         if (Clock::now() >= deadline) return Probe::unavailable;
         if (tick == delay) {
             if (down) player->pushButton(PlayerButton::Jump);
             else player->releaseButton(PlayerButton::Jump);
         }
-        player->update(dt);
-        player->updateRotation(dt);
-        if (!dead && !unsupported) {
-            clearCollisions(*player);
-            play.checkCollisions(player, dt, false);
-        }
         if (unsupported) return Probe::unavailable;
-        if (dead || player->m_isDead || player->m_isOutOfBounds) return Probe::dies;
+        if (dead) return Probe::dies;
+        auto outcome = step(play);
+        if (outcome != Probe::survives) return outcome;
     }
     return Probe::survives;
 }
-inline Prediction evaluate(PlayLayer& play, bool down) {
+inline Prediction evaluate(PlayLayer& play, bool down, unsigned preferred = 0) {
     Prediction result;
     if (failed || running || !guardsReady()) return result;
-    auto deadline = Clock::now() + std::chrono::milliseconds(2);
+    auto deadline = Clock::now() + budget();
+    interactions = Mod::get()->getSettingValue<bool>("basic-interactions");
     try {
         if (!supported(play, deadline)) return result;
         auto before = audit::capture(play, 0, false);
         auto jumps = play.m_jumps;
         auto attempts = play.m_attempts;
+        auto recordSeed = play.m_recordSeed;
         if (!before.bounded || Clock::now() >= deadline) return result;
-        result = predict(3, 24, deadline - Clock::now(), [&](unsigned delay, unsigned horizon, auto limit) {
+        result = predict(earlyWindow(), horizon(), deadline - Clock::now(), [&](unsigned delay, unsigned horizon, auto limit) {
             auto outcome = run(play, down, delay, horizon, limit);
             if (player) player->stopAllActions();
             auto after = audit::capture(play, 0, false);
             if (!after.bounded || after.words != before.words || after.command != before.command ||
-                after.step != before.step || play.m_jumps != jumps || play.m_attempts != attempts) {
+                after.step != before.step || play.m_jumps != jumps || play.m_attempts != attempts || play.m_recordSeed != recordSeed) {
                 failed = true;
                 log::error("[Zadkiel] prediction disabled: live observation changed during ghost simulation");
                 return Probe::unavailable;
             }
             return outcome;
-        });
+        }, preferred);
     } catch (...) {
         failed = true;
         log::error("[Zadkiel] prediction disabled: ghost simulation failed");

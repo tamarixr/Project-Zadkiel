@@ -27,6 +27,19 @@ int main() {
     auto probe=[](auto,auto,auto){FakeClock::value += std::chrono::milliseconds(1);return Probe::survives;};
     r = predict<decltype(probe),FakeClock>(3,24,std::chrono::microseconds(50),probe);
     CHECK(r.status==PredictionStatus::budget && r.delay==0);
+    seen.clear();
+    r = predict(3,24,budget,[&](unsigned d,auto,auto) {
+        seen.push_back(d);
+        return d==1 ? Probe::survives : Probe::dies;
+    },2);
+    CHECK(r.status==PredictionStatus::corrected && r.delay==1);
+    CHECK((seen==std::vector<unsigned>{2,0,1}));
+    seen.clear();
+    r = predict(3,24,budget,[&](unsigned d,auto,auto) {
+        seen.push_back(d);
+        return Probe::survives;
+    },2);
+    CHECK(r.delay==2 && (seen==std::vector<unsigned>{2}));
     r = predict(100,24,budget,[](auto,auto,auto){return Probe::survives;});
     CHECK(r.status==PredictionStatus::unavailable && r.tried==0);
 }

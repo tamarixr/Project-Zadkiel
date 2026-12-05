@@ -37,6 +37,7 @@ int main() {
     CHECK(!queue.push({4,1,false,true}));
     std::vector<DeferredButton> out;
     auto deliver = [&](auto e){out.push_back(e);};
+    CHECK(!queue.hasDue(4) && queue.hasDue(5));
     queue.drain(4,deliver); CHECK(out.empty());
     queue.drain(5,deliver); CHECK(out.size()==2 && out[0].down && !out[1].down);
     queue.drain(6,deliver); CHECK(out.size()==3 && queue.empty());

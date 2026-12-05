@@ -47,6 +47,7 @@ public:
         return true;
     }
     bool empty() const { return count == 0; }
+    bool hasDue(std::uint64_t tick) const { return count && events[0].due <= tick; }
     void clear() { count = 0; }
     template<class F> void drain(std::uint64_t tick, F deliver) {
         while (count && events[0].due <= tick) {
