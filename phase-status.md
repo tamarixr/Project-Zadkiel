@@ -2,7 +2,7 @@
 
 ## Phase 0
 
-The physics trace hooks are declared in the 2.2091 bindings. Their actual runtime behavior has not been checked. The trace records command calls, not confirmed full physics ticks. The nominal 240 TPS rate and half-tick mapping still need runtime verification, including time warp.
+The physics trace hooks are declared in the 2.2091 bindings. The first in-game log confirmed execution of the trace hooks. The trace records command calls, not confirmed full physics ticks. The nominal 240 TPS rate and half-tick mapping still need runtime verification, including time warp.
 
 | Hook | Status |
 | --- | --- |
@@ -26,7 +26,7 @@ Before closing Phase 0:
 - Test clean startup, level entry, pause, restart and exit. Confirm no change to gameplay.
 - Test a missing required hook in a separate diagnostic build. Tracing must remain disabled and Geode or the mod must log the failure.
 
-The Linux development environment has no Geode SDK or GD executable. The Windows workflow is untested. The trace parser tests are synthetic and do not verify any native hook.
+The Linux development environment has no Geode SDK or GD executable. The Windows workflow passed before the binary audit update. The trace parser tests are synthetic and do not verify any native hook.
 
 ## Phase 1
 
@@ -52,12 +52,18 @@ TODO: implement complete native snapshots. Include both players, held inputs, ga
 
 ## Later phases
 
-The standalone search orders candidates by distance, preferring positive offsets on ties. Late offsets are disabled by default. It simulates from the earliest affected tick through the present and the lookahead horizon, accepts completion, shifts known paired releases, and returns the original timeline on budget abort. It requires the caller to supply an owned simulation state and the correct input timeline. No game adapter, independent release search, live scheduler, rescue hook, overlay or config UI exists yet. The longest-survival fallback is experimental. The cooperative budget cannot interrupt an individual step.
+The standalone search orders candidates by distance, preferring positive offsets on ties. Late offsets are disabled by default. It simulates from the earliest affected tick through the present and the lookahead horizon, accepts completion, shifts known paired releases, and returns the original timeline on budget abort. It requires the caller to supply an owned simulation state and the correct input timeline. A fixed diagnostic input scheduler exists. No native simulation adapter, independent release search, adaptive scheduler, rescue hook or overlay exists yet. The longest-survival fallback is experimental. The cooperative budget cannot interrupt an individual step.
 
-No phase has passed its full in-game acceptance criteria.
+No phase has passed all of its in-game acceptance criteria.
 
 ## Native audit update
 
 The optional snapshot audit records owned scalar observations after native command processing, including both players, held buttons, RNG, camera, time warp, selected active object transforms and disable flags, and effect counts. It logs real game checkpoint creation and restoration without initiating either operation. Checkpoint payload counts and before/after attempt counts are recorded. The Python comparator checks two restored epochs for exact equality of the observed subset and matching dispatched inputs over 10,001 command observations. It does not assume command observations are full ticks.
 
 The game adapter still lacks complete trigger/effect state, collision caches, inactive object state, actual full-step identification, transactional restoration and side-effect suppression. Native headless simulation is not enabled. The audit is opt-in and does not change inputs. A matching audit is insufficient to close steps 4–6. Windows compilation and in-game traces are required before expanding to native writes.
+
+## Binary audit and input timing test
+
+The first in-game log confirmed native hook execution, snapshot capture and checkpoint observation. Ordinary command calls used approximately 1/240 second and the command index normally advanced by two. The native current-step field was not a reliable clock. Hex log records were truncated. The test included other physics/input mods, so unmodified baseline determinism is not established.
+
+The binary audit stores length-prefixed records and compares named fields. Attempt count and record seed are metadata; the live random seed remains part of the comparison. The script test injects a fixed press/release pair after native checkpoint restore. The one-step delay test defers actual practice-mode input dispatches after observing three ordinary command calls. The command boundary and injected phase remain runtime-unverified. Both tests are disabled by default; neither proves survival or provides automatic timing correction. Full state restoration, headless simulation, adaptive candidate selection and late rescue remain TODO.

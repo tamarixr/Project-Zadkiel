@@ -7,8 +7,10 @@
 #include <bit>
 #include <cstdint>
 #include <deque>
-#include <iomanip>
-#include <sstream>
+#include <Geode/loader/Hook.hpp>
+#include <initializer_list>
+#include <filesystem>
+#include "../core/audit_binary.hpp"
 #include <type_traits>
 #include <vector>
 
@@ -30,16 +32,11 @@ struct Observation {
         else words.push_back(static_cast<std::uint64_t>(value));
     }
     void point(cocos2d::CCPoint const& p) { add(p.x); add(p.y); }
-    std::string encode() const {
-        std::ostringstream stream;
-        stream << std::hex << std::setfill('0');
-        for (auto v : words) stream << std::setw(16) << v;
-        return stream.str();
-    }
 };
 inline thread_local std::deque<Observation> history;
 inline thread_local std::uint64_t epoch = 0;
 inline thread_local bool failed = false;
+inline thread_local AuditWriter writer;
 inline Hook* createHook = nullptr;
 inline Hook* restoreHook = nullptr;
 
@@ -53,7 +50,29 @@ inline bool ready() {
 inline void disable() {
     failed = true;
     history.clear();
-    log::error("[Zadkiel] audit disabled: capture or logging failed");
+    log::error("[Zadkiel] audit disabled: capture or file writing failed");
+}
+inline void ensureWriter() {
+    if (writer.opened()) return;
+    auto path = Mod::get()->getSaveDir() / "native-audit.bin";
+    writer.open(std::filesystem::path(path.native()));
+    log::info("[Zadkiel] binary audit: {}", path.string());
+}
+inline void writeEvent(std::initializer_list<std::uint64_t> values) {
+    if (!ready()) return;
+    try {
+        ensureWriter();
+        writer.write(std::span<std::uint64_t const>{values.begin(), values.size()}, true);
+    } catch (...) { disable(); }
+}
+inline void flush() {
+    if (!writer.opened() || failed) return;
+    try { writer.flush(); } catch (...) { disable(); }
+}
+inline void boundary(unsigned reason) {
+    history.clear();
+    ++epoch;
+    writeEvent({5, epoch, reason});
 }
 inline void player(Observation& s, PlayerObject* p) {
     s.add(p != nullptr);
@@ -100,9 +119,8 @@ inline Observation capture(GJBaseGameLayer& layer, std::uint64_t seq, bool half)
     s.add(game.m_moveEffectInstances.size()); s.add(game.m_rotateEffectInstances.size());
     s.add(game.m_scaleEffectInstances.size()); s.add(game.m_fadeEffectInstances.size());
     s.add(game.m_tintEffectInstances.size()); s.add(game.m_sfxTriggerStates.size());
-    s.add(layer.m_randomSeed); s.add(layer.m_recordSeed); s.add(layer.m_replayRandSeed);
+    s.add(layer.m_randomSeed); s.add(layer.m_replayRandSeed);
     s.add(layer.m_isPlatformer); s.add(layer.m_levelEndAnimationStarted);
-    s.add(layer.m_attempts);
     player(s, layer.m_player1); player(s, layer.m_player2);
     s.add(layer.m_queuedButtons.size());
     if (layer.m_queuedButtons.size() > inputLimit) s.bounded = false;
@@ -130,16 +148,17 @@ inline Observation capture(GJBaseGameLayer& layer, std::uint64_t seq, bool half)
     }
     return s;
 }
-inline void record(GJBaseGameLayer& layer, std::uint64_t seq, bool half) {
+inline void record(GJBaseGameLayer& layer, std::uint64_t seq, unsigned before, bool half, bool full) {
     try {
         auto s = capture(layer, seq, half);
-        auto words = s.encode();
-        log::info("[Zadkiel] audit_state epoch={} seq={} step={} command={} half={} bounded={} words={}",
-            epoch, seq, s.step, s.command, static_cast<int>(half), static_cast<int>(s.bounded), words);
+        ensureWriter();
+        std::vector<std::uint64_t> record{1, epoch, seq, static_cast<std::uint64_t>(s.step),
+            before, s.command, half, s.bounded, full,
+            static_cast<std::uint64_t>(layer.m_attempts), layer.m_recordSeed};
+        record.insert(record.end(), s.words.begin(), s.words.end());
+        writer.write(record);
         if (history.size() == historyLimit) history.pop_front();
         history.push_back(std::move(s));
-    } catch (...) {
-        disable();
-    }
+    } catch (...) { disable(); }
 }
 }

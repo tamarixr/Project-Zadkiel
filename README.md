@@ -2,11 +2,11 @@
 
 Experimental click timing mod for Geometry Dash 2.2091, Geode 6.1.0, Windows x64.
 
-The game mod traces physics commands and input queues. It does not change inputs or prevent deaths yet. The separate timing core can search for corrected inputs using a test simulator. It has not been connected to the game.
+The game mod traces physics commands and input queues. It does not predict survival or prevent deaths. An optional one-step delay test changes jump timing in practice mode. The separate timing core can search for corrected inputs using a test simulator. It has not been connected to the game.
 
 ## Build
 
-Install the Geode CLI, SDK and Windows C++ build tools. Select SDK 6.1.0 and run `geode build`. The native build has not been tested.
+Install the Geode CLI, SDK and Windows C++ build tools. Select SDK 6.1.0 and run `geode build`. The previous Windows build passed CI.
 
 ## Tests
 
@@ -23,12 +23,17 @@ The native step index is not yet a verified full physics tick. Queued timestamps
 
 See `phase-status.md` for remaining checks.
 
-## Native snapshot audit
+## Native audit and delay test
 
-Enable Snapshot audit in the Geode settings and restart the game. Use a small local practice level with manual checkpoints. Restore the same checkpoint twice and record the same inputs for at least 10,001 command observations per restore. Then run:
+Enable Snapshot audit in Geode settings, restart the game and use a local classic practice level. Disable other physics or input mods first. The log prints the full path of native-audit.bin. This file is replaced on the next audited launch. Send it with the Geode log.
 
 ```
-python tools/compare_native.py path/to/geode.log --epoch-a 1 --epoch-b 2
+python tools/compare_binary.py path/to/native-audit.bin
+python tools/compare_binary.py path/to/native-audit.bin --epoch-a 1 --epoch-b 2 --require-script
 ```
 
-The comparator checks exact captured scalar bits and dispatched input order. It rejects missing observations, different checkpoint IDs, or captures exceeding the object/input limits. It does not certify full state or physics tick determinism. The audit never creates or restores checkpoints itself; normal game calls are observed. It does not run speculative physics. The audit retains the latest 32 command observations, with up to 64 active objects and 64 queued inputs per observation. Large levels can exceed these limits. Attempt counters are included to expose differences rather than normalize them. Logging affects timing; disable the audit for performance measurements.
+Use the listed restore epochs for the same checkpoint. Omit --require-script for an unscripted comparison. Scripted checkpoint test injects one jump at command offsets 120 and 132 after each restore, once ordinary command progression has been observed. Do not click during the replay. Other inputs cancel the script. The audit keeps attempt count and record seed as metadata; the random seed is still compared.
+
+One-step delay test defers eligible player 1 jump presses and releases by one command call. It only operates in classic single-player practice mode after three ordinary calls with index increments of two. It delivers at the next command entry, not at a proven identical native input phase. Disable Scripted checkpoint test when testing delay. Use a short local level, test taps and holds, then die, pause and restart. The log records delay_request and delay_deliver. The delay is fixed, not a survivability prediction.
+
+The binary audit is limited to 256 MiB and 60,000 command observations, with 64 active objects and 64 queued inputs per observation. It flushes periodically and on level exit. It compares an incomplete state subset. Native speculative simulation, adaptive correction and late correction are not implemented.

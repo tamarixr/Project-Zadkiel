@@ -5,3 +5,6 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 enable_testing()
 add_executable(zadkiel-core-test ../tests/core.cpp)
 add_test(NAME core COMMAND zadkiel-core-test)
+
+add_executable(zadkiel-live-test ../tests/live.cpp)
+add_test(NAME live COMMAND zadkiel-live-test)

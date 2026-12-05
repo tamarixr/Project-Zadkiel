@@ -3,3 +3,5 @@
 - Run core tests in Windows CI before building the mod.
 - Add an optional native state and checkpoint audit.
 - Compare restored command traces and report the first difference.
+- Write the snapshot audit to a binary file and report differing field names.
+- Add a fixed one-step jump delay test and scripted checkpoint input test.

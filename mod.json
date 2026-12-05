@@ -5,13 +5,25 @@
   },
   "id": "tamarixr.zadkiel",
   "name": "Zadkiel",
-  "version": "v0.1.0-alpha.1",
+  "version": "v0.1.0-alpha.2",
   "developer": "angel",
-  "description": "Physics timing trace for testing. No input correction yet.",
+  "description": "Physics audit and experimental practice-mode input timing tests.",
   "settings": {
     "snapshot-audit": {
       "name": "Snapshot audit",
-      "description": "Record selected native state after command processing. Diagnostic only; increases log size.",
+      "description": "Record selected native state in a binary file. Diagnostic only.",
+      "type": "bool",
+      "default": false
+    },
+    "delay-test": {
+      "name": "One-step delay test",
+      "description": "Practice mode only. Delay player 1 jump presses and releases by one ordinary command call. Does not predict survival.",
+      "type": "bool",
+      "default": false
+    },
+    "script-test": {
+      "name": "Scripted checkpoint test",
+      "description": "With Snapshot audit enabled, replay one jump after each checkpoint restore. Do not click during the test. Overrides the delay test.",
       "type": "bool",
       "default": false
     }
