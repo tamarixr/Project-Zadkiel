@@ -61,7 +61,7 @@ class $modify(ZadkielTrace, GJBaseGameLayer) {
     }
 
     void update(float dt) {
-        if (PlayLayer::get() == this && ready() && sequence < traceLimit) {
+        if (static_cast<GJBaseGameLayer*>(PlayLayer::get()) == static_cast<GJBaseGameLayer*>(this) && ready() && sequence < traceLimit) {
             ++frame;
             log::info("[Zadkiel] frame={} dt={:.9f}", frame, dt);
         }
@@ -69,7 +69,7 @@ class $modify(ZadkielTrace, GJBaseGameLayer) {
     }
 
     void processQueuedButtons(float dt, bool clearInputQueue) {
-        if (PlayLayer::get() == this && inputsReady() && ready() && sequence < traceLimit) {
+        if (static_cast<GJBaseGameLayer*>(PlayLayer::get()) == static_cast<GJBaseGameLayer*>(this) && inputsReady() && ready() && sequence < traceLimit) {
             // A queue sample can contain events seen in an earlier sample.
             for (auto const& input : m_queuedButtons) {
                 if (queueSequence >= traceLimit) break;
@@ -83,7 +83,7 @@ class $modify(ZadkielTrace, GJBaseGameLayer) {
     }
 
     void handleButton(bool down, int button, bool isPlayer1) {
-        if (PlayLayer::get() == this && inputsReady() && ready() && sequence < traceLimit && dispatchSequence < traceLimit) {
+        if (static_cast<GJBaseGameLayer*>(PlayLayer::get()) == static_cast<GJBaseGameLayer*>(this) && inputsReady() && ready() && sequence < traceLimit && dispatchSequence < traceLimit) {
             auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
                 std::chrono::steady_clock::now().time_since_epoch()).count();
             log::info("[Zadkiel] dispatch={} frame={} cmd={} button={} down={} p2={} native_step={} observed_ns={}",
@@ -94,7 +94,7 @@ class $modify(ZadkielTrace, GJBaseGameLayer) {
     }
 
     void processCommands(float dt, bool isHalfTick, bool isLastTick) {
-        if (PlayLayer::get() == this && ready() && sequence < traceLimit) {
+        if (static_cast<GJBaseGameLayer*>(PlayLayer::get()) == static_cast<GJBaseGameLayer*>(this) && ready() && sequence < traceLimit) {
             ++sequence;
             log::info("[Zadkiel] cmd={} frame={} dt={:.9f} half={} last={} index={} step={} warp={:.6f}",
                       sequence, frame, dt, static_cast<int>(isHalfTick),
