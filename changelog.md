@@ -5,3 +5,5 @@
 - Compare restored command traces and report the first difference.
 - Write the snapshot audit to a binary file and report differing field names.
 - Add a fixed one-step jump delay test and scripted checkpoint input test.
+- Add experimental adaptive early correction for static cube practice levels.
+- Fall back to raw input when the ghost predictor cannot verify survival.

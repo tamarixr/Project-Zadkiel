@@ -8,10 +8,17 @@
 #include <cstdint>
 #include <limits>
 #include "native_snapshot.hpp"
+#include "ghost_prediction.hpp"
+#include <Geode/modify/PlayerObject.hpp>
+#include <Geode/modify/HardStreak.hpp>
+#include <Geode/modify/GameObject.hpp>
+#include <Geode/modify/RingObject.hpp>
+#include <Geode/modify/EffectGameObject.hpp>
 #include "../core/live_timing.hpp"
 
 using namespace geode::prelude;
 namespace audit = zadkiel::audit;
+namespace ghost = zadkiel::ghost;
 namespace {
     Hook* frameHook = nullptr;
     Hook* commandHook = nullptr;
@@ -23,7 +30,8 @@ namespace {
     Hook* pauseHook = nullptr;
     thread_local std::uint64_t dispatchSequence = 0, queueSequence = 0, frame = 0, sequence = 0;
     thread_local bool reported = false, inCommand = false, inQueue = false;
-    thread_local bool eligible = false, injecting = false, shiftedPress = false;
+    thread_local bool eligible = false, injecting = false;
+    thread_local unsigned shiftedDelay = 0;
     thread_local bool scriptArmed = false, scriptHeld = false;
     thread_local unsigned scriptOrigin = 0;
     thread_local zadkiel::CommandClock commandClock;
@@ -59,6 +67,8 @@ namespace {
             layer.m_isPracticeMode && !layer.m_isPlatformer && !layer.m_gameState.m_isDualMode;
     }
     bool delayTest() { return Mod::get()->getSettingValue<bool>("delay-test"); }
+    bool adaptive() { return Mod::get()->getSettingValue<bool>("adaptive-early"); }
+    bool timingEnabled() { return delayTest() || adaptive(); }
     bool scriptTest() { return Mod::get()->getSettingValue<bool>("script-test"); }
     void deliver(GJBaseGameLayer& layer, int button, bool down, bool player1) {
         bool old = injecting;
@@ -80,7 +90,8 @@ namespace {
     }
     void cancel(GJBaseGameLayer& layer, bool flushInputs) {
         bool held = scriptHeld;
-        eligible = shiftedPress = scriptArmed = scriptHeld = false;
+        eligible = scriptArmed = scriptHeld = false;
+        shiftedDelay = 0;
         commandClock.reset();
         if (flushInputs && canDeliver(layer)) {
             drain(layer, all);
@@ -159,22 +170,36 @@ class $modify(ZadkielTrace, GJBaseGameLayer) {
     }
 
     void handleButton(bool down, int button, bool isPlayer1) {
+        if (ghost::running) { ghost::unsupported = true; return; }
         if (active(this) && inputsReady() && ready()) {
             if (!injecting) {
                 if (scriptHeld || (scriptArmed && (inCommand || down))) {
                     log::info("[Zadkiel] script cancelled by native input");
                     cancel(*this, true);
                 }
-                bool shift = inQueue && inCommand && eligible && testLevel(*this) && delayTest() &&
-                    !scriptTest() && isPlayer1 && button == 1 && (down || shiftedPress);
-                if (shift && pending.push({sequence + 1, button, down, isPlayer1})) {
-                    shiftedPress = down;
+                bool canShift = inQueue && inCommand && eligible && testLevel(*this) &&
+                    timingEnabled() && !scriptTest() && isPlayer1 && button == 1;
+                unsigned delay = 0;
+                if (canShift) {
+                    if (!pending.empty()) {
+                        if (!down) delay = shiftedDelay;
+                    } else if (delayTest()) {
+                        delay = down ? 1u : shiftedDelay;
+                    } else if (adaptive()) {
+                        auto result = ghost::evaluate(*PlayLayer::get(), down);
+                        log::info("[Zadkiel] prediction cmd={} down={} status={} delay={} tried={}",
+                            sequence, static_cast<int>(down), static_cast<int>(result.status), result.delay, result.tried);
+                        if (result.status == zadkiel::PredictionStatus::corrected) delay = result.delay;
+                    }
+                }
+                if (delay && pending.push({sequence + delay, button, down, isPlayer1})) {
+                    shiftedDelay = down ? delay : 0;
                     log::info("[Zadkiel] delay_request cmd={} due={} button={} down={}",
-                        sequence, sequence+1, button, static_cast<int>(down));
+                        sequence, sequence+delay, button, static_cast<int>(down));
                     return;
                 }
                 if (!pending.empty()) drain(*this, all);
-                if (isPlayer1 && button == 1) shiftedPress = false;
+                if (isPlayer1 && button == 1) shiftedDelay = 0;
             }
             if (sequence <= traceLimit() && dispatchSequence < traceLimit()) {
                 auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -190,6 +215,7 @@ class $modify(ZadkielTrace, GJBaseGameLayer) {
     }
 
     void processCommands(float dt, bool isHalfTick, bool isLastTick) {
+        if (ghost::running) { ghost::unsupported = true; return; }
         if (!active(this) || !ready() || inCommand) {
             GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
             return;
@@ -207,11 +233,11 @@ class $modify(ZadkielTrace, GJBaseGameLayer) {
         }
         bool const level = testLevel(*this);
         if (!level) {
-            if (!pending.empty() || scriptArmed || scriptHeld || shiftedPress)
+            if (!pending.empty() || scriptArmed || scriptHeld || shiftedDelay)
                 cancel(*this, canDeliver(*this));
-        } else if (!eligible || !delayTest() || scriptTest()) {
+        } else if (!eligible || !timingEnabled() || scriptTest()) {
             if (!pending.empty()) drain(*this, all);
-            shiftedPress = false;
+            shiftedDelay = 0;
         } else drain(*this, sequence);
         if (level && scriptTest() && audit::ready()) {
             if (eligible) scripted(*this, index);
@@ -240,6 +266,9 @@ class $modify(ZadkielCheckpointAudit, PlayLayer) {
         auto e = self.getHook("PlayLayer::onExit");
         auto d = self.getHook("PlayLayer::destroyPlayer");
         auto p = self.getHook("PlayLayer::pauseGame");
+        ghost::require(self, "PlayLayer::destroyPlayer");
+        ghost::require(self, "PlayLayer::levelComplete");
+        ghost::require(self, "PlayLayer::playEndAnimationToPos");
         if (c) audit::createHook = c.unwrap();
         if (r) audit::restoreHook = r.unwrap();
         if (z) resetHook = z.unwrap();
@@ -251,6 +280,7 @@ class $modify(ZadkielCheckpointAudit, PlayLayer) {
     }
 
     CheckpointObject* createCheckpoint() {
+        if (ghost::running) { ghost::unsupported = true; return nullptr; }
         auto* checkpoint = PlayLayer::createCheckpoint();
         if (checkpoint && audit::ready()) {
             log::info("[Zadkiel] audit_checkpoint id={} command={}", checkpoint->m_uniqueID, checkpoint->m_commandIndex);
@@ -263,6 +293,7 @@ class $modify(ZadkielCheckpointAudit, PlayLayer) {
     }
 
     void loadFromCheckpoint(CheckpointObject* checkpoint) {
+        if (ghost::running) { ghost::unsupported = true; return; }
         bool const recording = checkpoint && audit::ready();
         int id = recording ? checkpoint->m_uniqueID : 0;
         int command = recording ? checkpoint->m_commandIndex : 0;
@@ -284,25 +315,255 @@ class $modify(ZadkielCheckpointAudit, PlayLayer) {
     }
 
     void resetLevel() {
+        if (ghost::running) { ghost::unsupported = true; return; }
         cancel(*this, false);
+        ghost::drop();
         audit::boundary(1);
         PlayLayer::resetLevel();
     }
 
     void onExit() {
+        if (ghost::running) { ghost::unsupported = true; return; }
         cancel(*this, false);
+        ghost::drop();
         audit::boundary(3);
         audit::flush();
         PlayLayer::onExit();
     }
 
     void destroyPlayer(PlayerObject* player, GameObject* object) {
+        if (ghost::running) {
+            if (player == ghost::player) ghost::dead = true;
+            else ghost::unsupported = true;
+            return;
+        }
         cancel(*this, false);
         PlayLayer::destroyPlayer(player, object);
     }
 
+    void levelComplete() {
+        if (ghost::running) { ghost::unsupported = true; return; }
+        PlayLayer::levelComplete();
+    }
+    void playEndAnimationToPos(cocos2d::CCPoint position) {
+        if (ghost::running) { ghost::unsupported = true; return; }
+        PlayLayer::playEndAnimationToPos(position);
+    }
     void pauseGame(bool unfocused) {
+        if (ghost::running) { ghost::unsupported = true; return; }
         cancel(*this, canDeliver(*this));
         PlayLayer::pauseGame(unfocused);
     }
 };
+
+class $modify(ZadkielGuardPlayerObject, PlayerObject) {
+    static void onModify(auto& self) {
+        ghost::require(self, "PlayerObject::incrementJumps");
+        ghost::require(self, "PlayerObject::playDeathEffect");
+        ghost::require(self, "PlayerObject::playerDestroyed");
+        ghost::require(self, "PlayerObject::playCompleteEffect");
+        ghost::require(self, "PlayerObject::ringJump");
+        ghost::require(self, "PlayerObject::spawnCircle");
+        ghost::require(self, "PlayerObject::spawnDualCircle");
+        ghost::require(self, "PlayerObject::spawnPortalCircle");
+        ghost::require(self, "PlayerObject::spawnScaleCircle");
+        ghost::require(self, "PlayerObject::playBumpEffect");
+        ghost::require(self, "PlayerObject::playSpawnEffect");
+        ghost::require(self, "PlayerObject::activateStreak");
+        ghost::require(self, "PlayerObject::playSpiderDashEffect");
+        ghost::require(self, "PlayerObject::toggleGhostEffect");
+        ghost::require(self, "PlayerObject::createFadeOutDartStreak");
+        ghost::require(self, "PlayerObject::fadeOutStreak2");
+    }
+    void incrementJumps() {
+        if (ghost::running) { return; }
+        PlayerObject::incrementJumps();
+    }
+    void playDeathEffect() {
+        if (ghost::running) { return; }
+        PlayerObject::playDeathEffect();
+    }
+    void playerDestroyed(bool noEffects) {
+        if (ghost::running) { ghost::dead = true; return; }
+        PlayerObject::playerDestroyed(noEffects);
+    }
+    void playCompleteEffect(bool noEffects, bool instant) {
+        if (ghost::running) { ghost::unsupported = true; return; }
+        PlayerObject::playCompleteEffect(noEffects, instant);
+    }
+    void ringJump(RingObject* object, bool skipCheck) {
+        if (ghost::running) { ghost::unsupported = true; return; }
+        PlayerObject::ringJump(object, skipCheck);
+    }
+    void spawnCircle() {
+        if (ghost::running) { return; }
+        PlayerObject::spawnCircle();
+    }
+    void spawnDualCircle() {
+        if (ghost::running) { return; }
+        PlayerObject::spawnDualCircle();
+    }
+    void spawnPortalCircle(cocos2d::ccColor3B color, float radius) {
+        if (ghost::running) { return; }
+        PlayerObject::spawnPortalCircle(color, radius);
+    }
+    void spawnScaleCircle() {
+        if (ghost::running) { return; }
+        PlayerObject::spawnScaleCircle();
+    }
+    void playBumpEffect(int type, GameObject* object) {
+        if (ghost::running) { return; }
+        PlayerObject::playBumpEffect(type, object);
+    }
+    void playSpawnEffect() {
+        if (ghost::running) { return; }
+        PlayerObject::playSpawnEffect();
+    }
+    void activateStreak() {
+        if (ghost::running) { return; }
+        PlayerObject::activateStreak();
+    }
+    void playSpiderDashEffect(cocos2d::CCPoint from, cocos2d::CCPoint to) {
+        if (ghost::running) { ghost::unsupported = true; return; }
+        PlayerObject::playSpiderDashEffect(from, to);
+    }
+    void toggleGhostEffect(GhostType type) {
+        if (ghost::running) { return; }
+        PlayerObject::toggleGhostEffect(type);
+    }
+    void createFadeOutDartStreak() {
+        if (ghost::running) { return; }
+        PlayerObject::createFadeOutDartStreak();
+    }
+    void fadeOutStreak2(float duration) {
+        if (ghost::running) { return; }
+        PlayerObject::fadeOutStreak2(duration);
+    }
+};
+
+class $modify(ZadkielGuardHardStreak, HardStreak) {
+    static void onModify(auto& self) {
+        ghost::require(self, "HardStreak::addPoint");
+    }
+    void addPoint(cocos2d::CCPoint point) {
+        if (ghost::running) { return; }
+        HardStreak::addPoint(point);
+    }
+};
+
+class $modify(ZadkielGuardGameObject, GameObject) {
+    static void onModify(auto& self) {
+        ghost::require(self, "GameObject::playShineEffect");
+    }
+    void playShineEffect() {
+        if (ghost::running) { return; }
+        GameObject::playShineEffect();
+    }
+};
+
+class $modify(ZadkielGuardRingObject, RingObject) {
+    static void onModify(auto& self) {
+        ghost::require(self, "RingObject::spawnCircle");
+    }
+    void spawnCircle() {
+        if (ghost::running) { ghost::unsupported = true; return; }
+        RingObject::spawnCircle();
+    }
+};
+
+class $modify(ZadkielGuardEffectGameObject, EffectGameObject) {
+    static void onModify(auto& self) {
+        ghost::require(self, "EffectGameObject::triggerObject");
+    }
+    void triggerObject(GJBaseGameLayer* gameLayer, int id, std::vector<int> const* keys) {
+        if (ghost::running) { ghost::unsupported = true; return; }
+        EffectGameObject::triggerObject(gameLayer, id, keys);
+    }
+};
+
+class $modify(ZadkielGuardGJBaseGameLayer, GJBaseGameLayer) {
+    static void onModify(auto& self) {
+        ghost::require(self, "GJBaseGameLayer::playerTouchedRing");
+        ghost::require(self, "GJBaseGameLayer::flipGravity");
+        ghost::require(self, "GJBaseGameLayer::gameEventTriggered");
+        ghost::require(self, "GJBaseGameLayer::playerWillSwitchMode");
+        ghost::require(self, "GJBaseGameLayer::toggleGroupTriggered");
+        ghost::require(self, "GJBaseGameLayer::spawnGroup");
+        ghost::require(self, "GJBaseGameLayer::toggleGroup");
+        ghost::require(self, "GJBaseGameLayer::pickupItem");
+        ghost::require(self, "GJBaseGameLayer::updateCounters");
+        ghost::require(self, "GJBaseGameLayer::activateItemEditTrigger");
+        ghost::require(self, "GJBaseGameLayer::activateItemCompareTrigger");
+        ghost::require(self, "GJBaseGameLayer::canBeActivatedByPlayer");
+        ghost::require(self, "GJBaseGameLayer::collisionCheckObjects");
+    }
+    void playerTouchedRing(PlayerObject* p, RingObject* r) {
+        if (ghost::running) { ghost::unsupported = true; return; }
+        GJBaseGameLayer::playerTouchedRing(p, r);
+    }
+    void flipGravity(PlayerObject* p, bool flip, bool noEffects) {
+        if (ghost::running) { ghost::unsupported = true; return; }
+        GJBaseGameLayer::flipGravity(p, flip, noEffects);
+    }
+    void gameEventTriggered(GJGameEvent event, int material, int playerID) {
+        if (ghost::running) { return; }
+        GJBaseGameLayer::gameEventTriggered(event, material, playerID);
+    }
+    void playerWillSwitchMode(PlayerObject* p, GameObject* o) {
+        if (ghost::running) { ghost::unsupported = true; return; }
+        GJBaseGameLayer::playerWillSwitchMode(p, o);
+    }
+    void toggleGroupTriggered(int group, bool active, std::vector<int> const& keys, int trigger, int control) {
+        if (ghost::running) { ghost::unsupported = true; return; }
+        GJBaseGameLayer::toggleGroupTriggered(group, active, keys, trigger, control);
+    }
+    void spawnGroup(int group, bool ordered, double delay, std::vector<int> const& keys, int trigger, int control) {
+        if (ghost::running) { ghost::unsupported = true; return; }
+        GJBaseGameLayer::spawnGroup(group, ordered, delay, keys, trigger, control);
+    }
+    void toggleGroup(int group, bool active) {
+        if (ghost::running) { ghost::unsupported = true; return; }
+        GJBaseGameLayer::toggleGroup(group, active);
+    }
+    void pickupItem(EffectGameObject* object) {
+        if (ghost::running) { ghost::unsupported = true; return; }
+        GJBaseGameLayer::pickupItem(object);
+    }
+    void updateCounters(int id, int value) {
+        if (ghost::running) { ghost::unsupported = true; return; }
+        GJBaseGameLayer::updateCounters(id, value);
+    }
+    void activateItemEditTrigger(ItemTriggerGameObject* object) {
+        if (ghost::running) { ghost::unsupported = true; return; }
+        GJBaseGameLayer::activateItemEditTrigger(object);
+    }
+    void activateItemCompareTrigger(ItemTriggerGameObject* object, std::vector<int> const& keys) {
+        if (ghost::running) { ghost::unsupported = true; return; }
+        GJBaseGameLayer::activateItemCompareTrigger(object, keys);
+    }
+    bool canBeActivatedByPlayer(PlayerObject* p, EffectGameObject* o) {
+        if (ghost::running) { ghost::unsupported = true; return false; }
+        return GJBaseGameLayer::canBeActivatedByPlayer(p, o);
+    }
+    void collisionCheckObjects(PlayerObject* p, std::vector<GameObject*>* objects, int count, float dt) {
+        if (!ghost::running) {
+            GJBaseGameLayer::collisionCheckObjects(p, objects, count, dt);
+            return;
+        }
+        if (p != ghost::player || !objects || count < 0 ||
+            static_cast<std::size_t>(count) > objects->size() || count > 512) {
+            ghost::unsupported = true;
+            return;
+        }
+        for (int i = 0; i < count; ++i) {
+            auto* o = (*objects)[static_cast<std::size_t>(i)];
+            if (!o) continue;
+            if (!ghost::staticType(o) || !ghost::remember(o)) {
+                ghost::unsupported = true;
+                return;
+            }
+        }
+        GJBaseGameLayer::collisionCheckObjects(p, objects, count, dt);
+    }
+};
+

@@ -37,3 +37,11 @@ Use the listed restore epochs for the same checkpoint. Omit --require-script for
 One-step delay test defers eligible player 1 jump presses and releases by one command call. It only operates in classic single-player practice mode after three ordinary calls with index increments of two. It delivers at the next command entry, not at a proven identical native input phase. Disable Scripted checkpoint test when testing delay. Use a short local level, test taps and holds, then die, pause and restart. The log records delay_request and delay_deliver. The delay is fixed, not a survivability prediction.
 
 The binary audit is limited to 256 MiB and 60,000 command observations, with 64 active objects and 64 queued inputs per observation. It flushes periodically and on level exit. It compares an incomplete state subset. Native speculative simulation, adaptive correction and late correction are not implemented.
+
+## Adaptive early correction
+
+Enable Adaptive early correction (experimental), and disable One-step delay test and Scripted checkpoint test. Use a short local cube level with static blocks and spikes, in practice mode. The predictor uses a detached player, native movement and collision checks, and tests offsets 0 through 3 with a 24-command survival horizon. The cooperative search budget is 2 ms. Unsupported geometry, missing guards, budget exhaustion and uncertain results use raw input. The original game is not rewound.
+
+This path uses shared level collision data. The object activation journal and live-state audit do not prove full isolation. No native runtime test has been done on this version. Portals, triggers, slopes, dual mode, other gamemodes, time warp and half-step input are not supported. The predictor assumes the last held state remains held after the tested event. Late correction and death rescue are not implemented. Do not treat corrected runs as unassisted completions.
+
+Ghost construction, state-copy and collision techniques are based on [Afterflow](https://github.com/afterflow-gd/afterflow), MIT, by prsevend. Its license is in third-party/afterflow-LICENSE.txt.
