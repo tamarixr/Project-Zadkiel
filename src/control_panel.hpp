@@ -201,7 +201,7 @@ class Panel : public geode::Popup {
         }
         label(body,s.status,18,153,.28f,orange,390,true);
         auto mean=s.delivered?static_cast<double>(s.totalTicks)/s.delivered:0.;
-        label(body,fmt::format("Avg {:.1f}t   Max {}t   Trajectory {}/{}",mean,s.largest,s.matches,s.mismatches),
+        label(body,fmt::format("Avg {:.1f}t  Max {}t  Native dt {:.4f}  Check {}/{}",mean,s.largest,s.dt,s.matches,s.mismatches),
             18,136,.24f,muted,390,true);
         toggle("Trajectory audit","trajectory-audit",16,114);
         toggle("Require matches","require-trajectory",218,114);

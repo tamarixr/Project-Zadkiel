@@ -100,7 +100,7 @@ namespace {
             (!layer.m_gameState.m_isDualMode || ghost::linkedDual(*PlayLayer::get()));
     }
     bool ordinaryPlayerDt(float dt) {
-        return std::isfinite(dt) && std::abs(dt - 1.f / 240.f) < 0.00005f;
+        return zadkiel::ordinaryNativePlayerDelta(dt);
     }
     bool adaptiveLevel(GJBaseGameLayer& layer) {
         return canDeliver(layer) && enabled(buttonHook) && enabled(playerUpdateHook) &&
@@ -162,11 +162,19 @@ namespace {
         if (!adaptiveLevel(layer) || insidePlayerUpdate || !ordinaryPlayerDt(playerDt) ||
             !std::isfinite(layer.m_gameState.m_timeWarp) ||
             std::abs(layer.m_gameState.m_timeWarp - 1.f) > 0.000001f) {
-            if (insidePlayerUpdate) inputStatus = "mid-step input";
-            else if (!ordinaryPlayerDt(playerDt)) inputStatus = "waiting for ordinary player step";
+            if (!enabled(playerUpdateHook)) inputStatus = "player update hook inactive";
+            else if (!lifecycleReady()) inputStatus = "lifecycle hook inactive";
+            else if (!canDeliver(layer)) inputStatus = "player not active";
+            else if (layer.m_isPlatformer) inputStatus = "platformer unsupported";
+            else if (!adaptiveLevel(layer)) inputStatus = "dual input unsupported";
+            else if (insidePlayerUpdate) inputStatus = "mid-step input";
+            else if (playerDt == 0.f) inputStatus = "waiting for first native player update";
+            else if (!ordinaryPlayerDt(playerDt)) inputStatus = "unsupported native player delta";
+            else inputStatus = "time warp unsupported";
             if (!adaptivePending.empty()) drainAdaptive(layer, false);
             adaptiveShift = 0;
-            log::info("[Zadkiel] adaptive bypass: {}", inputStatus);
+            log::info("[Zadkiel] adaptive bypass: {} native_dt={:.9f} player_tick={} warp={:.6f}",
+                inputStatus, playerDt, playerTick, layer.m_gameState.m_timeWarp);
             return false;
         }
         auto raw = playerTick + 1;
@@ -327,8 +335,8 @@ class $modify(ZadkielTrace, GJBaseGameLayer) {
                         }
                     }
                     if (label) {
-                        auto value = fmt::format("Zadkiel | input {} | probes {} | saved {} | {}",
-                            intercepted, predictions, deliveredCorrections, inputStatus);
+                        auto value = fmt::format("Zadkiel | input {} | probes {} | saved {} | dt {:.4f} | {}",
+                            intercepted, predictions, deliveredCorrections, playerDt, inputStatus);
                         label->setString(value.c_str());
                     }
                 } else if (node) ui->removeChild(node, true);
@@ -614,6 +622,9 @@ class $modify(ZadkielGuardPlayerObject, PlayerObject) {
         bool first = play && static_cast<PlayerObject*>(this) == play->m_player1 && !play->m_isPaused;
         if (first) {
             ++playerTick;
+            if (playerDt == 0.f || ordinaryPlayerDt(playerDt) != ordinaryPlayerDt(dt))
+                log::info("[Zadkiel] native_player_step dt={:.9f} expected={:.9f} ordinary={}",
+                    dt, zadkiel::nativePlayerDelta, ordinaryPlayerDt(dt));
             playerDt = dt;
             if (!adaptivePending.empty()) {
                 bool scheduled = adaptive() && !delayTest() && !scriptTest() && adaptiveLevel(*play) &&

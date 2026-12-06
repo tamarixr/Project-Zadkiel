@@ -27,3 +27,5 @@
 - Add a custom control panel to the main and pause menus.
 - Add five presets, three saved profiles and direct timing controls.
 - Show delivered correction statistics and bypass reasons in the panel.
+- Fix the native player delta check and ghost simulation step units.
+- Show the measured player delta and specific bypass reasons.

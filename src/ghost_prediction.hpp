@@ -15,6 +15,7 @@
 #include <string_view>
 #include "native_snapshot.hpp"
 #include "../core/prediction.hpp"
+#include "../core/live_timing.hpp"
 
 namespace zadkiel::ghost {
 using namespace geode::prelude;
@@ -35,7 +36,7 @@ static std::vector<ObjectState> journal;
 inline thread_local bool interactions = false;
 inline thread_local bool slopes = false, portals = false;
 inline thread_local bool localCollision = false;
-inline thread_local float tickDt = 1.f / 240.f;
+inline thread_local float tickDt = nativePlayerDelta;
 inline thread_local char const* reason = "not evaluated";
 static std::vector<GameObject*> boundaries;
 inline thread_local unsigned ghostChildren = 0;
@@ -46,17 +47,17 @@ inline unsigned setting(char const* key, unsigned lo, unsigned hi) {
 inline unsigned earlyWindow() { return setting("early-window", 0, 24); }
 inline unsigned horizon() { return setting("survival-horizon", 1, 120); }
 inline std::chrono::milliseconds budget() { return std::chrono::milliseconds(setting("prediction-budget", 1, 10)); }
-inline std::vector<Hook*> guards;
+inline std::vector<std::pair<Hook*, char const*>> guards;
 inline bool guardMissing = false;
 
 template<class M> void require(M& self, char const* name) {
     auto hook = self.getHook(name);
     if (!hook) { guardMissing = true; log::warn("[Zadkiel] prediction guard unavailable: {}", name); }
-    else guards.push_back(hook.unwrap());
+    else guards.emplace_back(hook.unwrap(), name);
 }
 inline bool guardsReady() {
     return !guardMissing && !guards.empty() && std::all_of(guards.begin(), guards.end(),
-        [](Hook* hook){ return hook && hook->isEnabled(); });
+        [](auto const& entry){ return entry.first && entry.first->isEnabled(); });
 }
 inline bool linkedDual(PlayLayer& play) {
     return play.m_gameState.m_isDualMode && play.m_levelSettings &&
@@ -119,7 +120,7 @@ inline bool supportedPlayer(PlayerObject* p, bool extended) {
 }
 inline void configure(bool staticOnly = false) {
     localCollision = false;
-    tickDt = 1.f / 240.f;
+    tickDt = nativePlayerDelta;
     interactions = !staticOnly && Mod::get()->getSettingValue<bool>("basic-interactions");
     slopes = !staticOnly && Mod::get()->getSettingValue<bool>("static-slopes");
     portals = !staticOnly && Mod::get()->getSettingValue<bool>("portal-boundaries");
@@ -460,11 +461,18 @@ inline Probe run(PlayLayer& play, bool down, unsigned delay, unsigned horizon, C
     }
     return Probe::survives;
 }
-inline Prediction evaluate(PlayLayer& play, bool down, unsigned preferred = 0, float dt = 1.f / 240.f) {
+inline Prediction evaluate(PlayLayer& play, bool down, unsigned preferred = 0, float dt = nativePlayerDelta) {
     Prediction result;
     reason = "prediction disabled";
     if (failed || running) return result;
-    if (!guardsReady()) { reason = "missing or inactive simulation guard"; return result; }
+    if (!guardsReady()) {
+        reason = "missing or inactive simulation guard";
+        for (auto const& entry : guards) {
+            if (!entry.first || !entry.first->isEnabled()) { reason = entry.second; break; }
+        }
+        return result;
+    }
+    if (!ordinaryNativePlayerDelta(dt)) { reason = "unsupported native player delta"; return result; }
     auto deadline = Clock::now() + budget();
     configure();
     localCollision = true;

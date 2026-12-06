@@ -6,6 +6,12 @@
 #include <limits>
 
 namespace zadkiel {
+inline constexpr float commandDeltaSeconds = 1.f / 240.f;
+inline constexpr float nativePlayerDelta = 60.f * commandDeltaSeconds;
+
+inline bool ordinaryNativePlayerDelta(float dt) {
+    return std::isfinite(dt) && std::abs(dt - nativePlayerDelta) <= nativePlayerDelta * 0.02f;
+}
 class CommandClock {
     unsigned expected{};
     unsigned start{};

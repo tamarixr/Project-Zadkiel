@@ -9,6 +9,17 @@ using namespace zadkiel;
 #define CHECK(x) do { if (!(x)) { std::cerr << __LINE__ << ": " << #x << '\n'; std::exit(1); } } while (false)
 
 int main() {
+    CHECK(std::abs(nativePlayerDelta - 0.25f) < 0.000001f);
+    CHECK(ordinaryNativePlayerDelta(0.25f));
+    CHECK(ordinaryNativePlayerDelta(0.249f));
+    CHECK(ordinaryNativePlayerDelta(0.251f));
+    CHECK(!ordinaryNativePlayerDelta(commandDeltaSeconds));
+    CHECK(!ordinaryNativePlayerDelta(0.f));
+    CHECK(!ordinaryNativePlayerDelta(0.125f));
+    CHECK(!ordinaryNativePlayerDelta(0.5f));
+    CHECK(!ordinaryNativePlayerDelta(std::numeric_limits<float>::quiet_NaN()));
+    CHECK(!ordinaryNativePlayerDelta(std::numeric_limits<float>::infinity()));
+
     CommandClock clock;
     for (unsigned i=0; i<3; ++i) {
         CHECK(!clock.begin(i*2, 1.f/240.f, false, 1.f));
