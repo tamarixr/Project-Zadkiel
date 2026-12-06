@@ -23,3 +23,6 @@ add_test(NAME feedback COMMAND zadkiel-feedback-test)
 
 add_executable(zadkiel-presets-test ../tests/presets.cpp)
 add_test(NAME presets COMMAND zadkiel-presets-test)
+
+add_executable(zadkiel-layout-test ../tests/panel_layout.cpp)
+add_test(NAME panel-layout COMMAND zadkiel-layout-test)

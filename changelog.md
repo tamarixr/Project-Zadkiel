@@ -29,3 +29,5 @@
 - Show delivered correction statistics and bypass reasons in the panel.
 - Fix the native player delta check and ghost simulation step units.
 - Show the measured player delta and specific bypass reasons.
+- Redesign the panel with monochrome styling, rounded surfaces and Segoe UI text.
+- Make the panel movable and save its position, scale, theme and selected tab.

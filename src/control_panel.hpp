@@ -8,6 +8,10 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <cmath>
+#include <Geode/cocos/label_nodes/CCLabelTTF.h>
+#include <Geode/cocos/draw_nodes/CCDrawNode.h>
+#include "../core/panel_layout.hpp"
 #include <string>
 #include "../core/presets.hpp"
 
@@ -58,41 +62,81 @@ inline void saveSlot(unsigned i) {
 }
 inline void persist() { (void)Mod::get()->saveData(); }
 
-inline constexpr cocos2d::ccColor3B white{239,240,246};
-inline constexpr cocos2d::ccColor3B muted{160,166,183};
-inline constexpr cocos2d::ccColor3B accent{155,205,255};
-inline constexpr cocos2d::ccColor3B green{123,224,164};
-inline constexpr cocos2d::ccColor3B orange{255,182,107};
-
-inline cocos2d::CCLayerColor* rectangle(cocos2d::CCNode* parent, float x,float y,float w,float h,
-                                          cocos2d::ccColor4B tint) {
-    auto* n=cocos2d::CCLayerColor::create(tint,w,h);
-    if (!n) return nullptr;
+inline constexpr cocos2d::ccColor3B white{244,244,244};
+inline constexpr cocos2d::ccColor3B muted{160,160,160};
+inline constexpr cocos2d::ccColor3B accent{244,244,244};
+inline constexpr cocos2d::ccColor3B green{158,223,174};
+inline constexpr cocos2d::ccColor3B orange{239,183,121};
+inline bool lightTheme() { return Mod::get()->getSavedValue<bool>("panel-light",false); }
+inline cocos2d::ccColor4B surface(int shade, unsigned alpha=255) {
+    auto v=static_cast<unsigned char>(lightTheme()?255-shade:shade);
+    return {v,v,v,static_cast<unsigned char>(alpha)};
+}
+inline cocos2d::ccColor4F rgba(cocos2d::ccColor4B c) {
+    return {c.r/255.f,c.g/255.f,c.b/255.f,c.a/255.f};
+}
+inline cocos2d::CCDrawNode* rounded(cocos2d::CCNode* parent,float x,float y,float w,float h,
+        float radius,cocos2d::ccColor4B tint) {
+    auto* n=cocos2d::CCDrawNode::create();
+    if(!n) return nullptr;
+    radius=std::clamp(radius,0.f,std::min(w,h)*.5f);
+    std::array<cocos2d::CCPoint,32> vertices{};
+    constexpr float pi=3.14159265358979323846f;
+    std::array<cocos2d::CCPoint,4> centers{{{w-radius,radius},{w-radius,h-radius},
+        {radius,h-radius},{radius,radius}}};
+    for(unsigned corner=0;corner<4;++corner)
+        for(unsigned i=0;i<8;++i) {
+            float angle=(-.5f+corner*.5f+static_cast<float>(i)/14.f)*pi;
+            vertices[corner*8+i]={centers[corner].x+radius*std::cos(angle),
+                centers[corner].y+radius*std::sin(angle)};
+        }
+    n->drawPolygon(vertices.data(),static_cast<unsigned>(vertices.size()),rgba(tint),0.f,{0,0,0,0});
     n->setPosition({x,y});
     parent->addChild(n);
     return n;
 }
-inline cocos2d::CCLabelBMFont* label(cocos2d::CCNode* parent,std::string const& value,
+inline cocos2d::CCDrawNode* rectangle(cocos2d::CCNode* parent,float x,float y,float w,float h,
+        cocos2d::ccColor4B tint) {
+    return rounded(parent,x,y,w,h,std::min(5.f,h*.5f),tint);
+}
+inline cocos2d::CCNode* label(cocos2d::CCNode* parent,std::string const& value,
         float x,float y,float scale,cocos2d::ccColor3B tint,float width=0,bool left=false) {
-    auto* n=cocos2d::CCLabelBMFont::create(value.c_str(),"bigFont.fnt");
-    if (!n) return nullptr;
+    cocos2d::CCNode* n=nullptr;
+    auto* text=cocos2d::CCLabelTTF::create(value.c_str(),"Segoe UI",scale*72.f);
+    if(!text || text->getContentSize().width<=0.f)
+        text=cocos2d::CCLabelTTF::create(value.c_str(),"Arial",scale*72.f);
+    float fit=.5f;
+    if(text && text->getContentSize().width>0.f) n=text;
+    else {
+        n=cocos2d::CCLabelBMFont::create(value.c_str(),"bigFont.fnt");
+        fit=scale;
+    }
+    if(!n) return nullptr;
     n->setAnchorPoint(left?cocos2d::CCPoint{0.f,.5f}:cocos2d::CCPoint{.5f,.5f});
-    if (width>0 && n->getContentSize().width>0)
-        scale=std::min(scale,width/n->getContentSize().width);
-    n->setScale(scale);
+    if(width>0 && n->getContentSize().width>0)
+        fit=std::min(fit,width/n->getContentSize().width);
+    n->setScale(fit);
     n->setPosition({x,y});
-    n->setColor(tint);
+    if(lightTheme()) {
+        if(tint.r==tint.g && tint.g==tint.b) {
+            auto v=static_cast<unsigned char>(255-tint.r);
+            tint={v,v,v};
+        } else if(tint.g>tint.r) tint={32,111,65};
+        else tint={145,81,18};
+    }
+    if(auto* ttf=typeinfo_cast<cocos2d::CCLabelTTF*>(n)) ttf->setColor(tint);
+    else if(auto* bitmap=typeinfo_cast<cocos2d::CCLabelBMFont*>(n)) bitmap->setColor(tint);
     parent->addChild(n);
     return n;
 }
 inline cocos2d::CCNode* chip(std::string const& text,float w,float h,bool selected=false,bool enabled=true) {
     auto* node=cocos2d::CCNode::create();
-    if (!node) return nullptr;
+    if(!node) return nullptr;
     node->setContentSize({w,h});
     node->setAnchorPoint({.5f,.5f});
-    rectangle(node,0,0,w,h,selected?cocos2d::ccColor4B{55,78,105,255}:cocos2d::ccColor4B{37,41,53,255});
-    if (selected) rectangle(node,0,0,w,1.5f,{155,205,255,255});
-    label(node,text,w/2,h/2,.27f,enabled?(selected?accent:white):muted,w-6);
+    rounded(node,0,0,w,h,6.f,surface(selected?75:38));
+    if(selected) rounded(node,5,2,w-10,1.5f,.7f,surface(220));
+    label(node,text,w/2,h/2,.27f,enabled?white:muted,w-6);
     return node;
 }
 class Panel : public geode::Popup {
@@ -100,14 +144,43 @@ class Panel : public geode::Popup {
     int page=0;
     std::string notice;
     bool refreshQueued=false;
-    static constexpr float width=424.f,height=276.f;
+    static constexpr float width=panelWidth,height=panelHeight;
+    PanelPosition position{};
+    cocos2d::CCPoint dragOffset{};
+    int dragID=-1;
+    bool closed=false;
+
+    void place() {
+        auto win=cocos2d::CCDirector::sharedDirector()->getWinSize();
+        auto fitted=fitPanel(win.width,win.height,position);
+        if(fitted.scale<=0) return;
+        m_mainLayer->setScale(fitted.scale);
+        m_mainLayer->setPosition({fitted.x,fitted.y});
+    }
+    void saveLayout() {
+        auto* mod=Mod::get();
+        mod->setSavedValue<double>("panel-x",position.x);
+        mod->setSavedValue<double>("panel-y",position.y);
+        mod->setSavedValue<double>("panel-scale",position.scale);
+        mod->setSavedValue<int>("panel-page",page);
+    }
+    void restoreLayout() {
+        auto* mod=Mod::get();
+        position=sanitizePanel({
+            static_cast<float>(mod->getSavedValue<double>("panel-x",.5)),
+            static_cast<float>(mod->getSavedValue<double>("panel-y",.5)),
+            static_cast<float>(mod->getSavedValue<double>("panel-scale",1.)),
+        });
+        page=std::clamp(mod->getSavedValue<int>("panel-page",0),0,3);
+        place();
+    }
 
     void refresh() {
         if (refreshQueued) return;
         refreshQueued=true;
         geode::queueInMainThread([self=geode::Ref<Panel>(this)] {
             self.data()->refreshQueued=false;
-            if (self.data()->getParent()) self.data()->render();
+            if (!self.data()->closed && self.data()->getParent()) self.data()->render();
         });
     }
     void button(std::string const& title,float x,float y,float w,float h,
@@ -119,7 +192,8 @@ class Panel : public geode::Popup {
         });
         if (!item) return;
         item->setPosition({x,y});
-        item->setScaleMultiplier(.95f);
+        item->setScaleMultiplier(.97f);
+        item->setTouchPriority(-501);
         item->setEnabled(enabled);
         body->addChild(item,2);
     }
@@ -130,9 +204,12 @@ class Panel : public geode::Popup {
         refresh();
     }
     void adjust(char const* title,char const* key,int step,int lo,int hi,float y,std::string extra) {
-        rectangle(body,16,y-12,392,24,{26,29,39,255});
+        rectangle(body,16,y-12,392,24,surface(31));
         label(body,title,24,y,.29f,white,158,true);
-        label(body,std::move(extra),194,y,.25f,muted,100,true);
+        label(body,std::move(extra),173,y+4,.22f,muted,126,true);
+        rounded(body,174,y-7,112,3,1.5f,surface(60));
+        float progress=static_cast<float>(getInt(key)-lo)/static_cast<float>(hi-lo);
+        if(progress>0.f) rounded(body,174,y-7,112*std::clamp(progress,0.f,1.f),3,1.5f,surface(210));
         auto val=getInt(key);
         label(body,std::to_string(val),315,y,.36f,accent,37);
         button("-",349,y,26,19,[=,this]{change([=]{setInt(key,std::max(lo,getInt(key)-step));});},false,val>lo);
@@ -140,11 +217,23 @@ class Panel : public geode::Popup {
     }
     void toggle(char const* title,char const* key,float x,float y,float w=190.f) {
         bool on=getBool(key);
-        rectangle(body,x,y-12,w,24,{26,29,39,255});
+        rectangle(body,x,y-12,w,24,surface(31));
         label(body,title,x+7,y,.27f,white,w-53,true);
-        button(on?"ON":"OFF",x+w-25,y,42,18,[=,this]{
+        auto* display=cocos2d::CCNode::create();
+        if(!display) return;
+        display->setContentSize({36,18});
+        display->setAnchorPoint({.5f,.5f});
+        rounded(display,0,1,36,16,8.f,surface(on?225:66));
+        rounded(display,on?20.f:3.f,3,12,12,6.f,surface(on?32:180));
+        auto* item=geode::Button::createWithNode(display,[=,this](geode::Button*) {
             change([=]{setBool(key,!getBool(key));});
-        },on);
+        });
+        if(item) {
+            item->setPosition({x+w-24,y});
+            item->setTouchPriority(-501);
+            item->setScaleMultiplier(.96f);
+            body->addChild(item,2);
+        }
     }
     void timing() {
         auto p=current();
@@ -163,7 +252,7 @@ class Panel : public geode::Popup {
         for (unsigned i=0;i<3;++i) {
             float x=17.f+132.f*i;
             bool exists=slot(i).has_value();
-            rectangle(body,x,28,125,38,{26,29,39,255});
+            rectangle(body,x,28,125,38,surface(31));
             label(body,fmt::format("Slot {}  {}",i+1,exists?"saved":"empty"),x+62.5f,57,.23f,muted,115);
             button("Load",x+33,39,53,17,[this,i]{
                 if(auto p=slot(i)) change([p]{apply(*p);},fmt::format("Loaded slot {}",i+1));
@@ -184,7 +273,7 @@ class Panel : public geode::Popup {
         toggle("Correction popups","correction-popups",218,96);
         toggle("Adaptive correction","adaptive-early",16,68);
         toggle("Prediction HUD","show-overlay",218,68);
-        rectangle(body,16,27,392,24,{26,29,39,255});
+        rectangle(body,16,27,392,24,surface(31));
         label(body,"Portal transitions, dynamic effects and platformer remain limited.",24,39,.24f,muted,376,true);
     }
     void diagnostics() {
@@ -195,7 +284,7 @@ class Panel : public geode::Popup {
         }};
         for(unsigned i=0;i<values.size();++i) {
             float x=16.f+i*99.f;
-            rectangle(body,x,166,95,37,{26,29,39,255});
+            rectangle(body,x,166,95,37,surface(31));
             label(body,values[i].first,x+47.5f,194,.24f,muted,88);
             label(body,values[i].second,x+47.5f,178,.37f,i==2?green:accent,88);
         }
@@ -212,23 +301,60 @@ class Panel : public geode::Popup {
         toggle("Restore test","transaction-restore-test",16,30);
         toggle("Scripted test","script-test",218,30);
     }
+    void appearance() {
+        label(body,"Window",18,194,.37f,white,230,true);
+        label(body,"Drag the title bar to move. Position and scale are saved.",18,175,.26f,muted,390,true);
+        rectangle(body,16,133,392,29,surface(31));
+        label(body,"Interface scale",24,147,.29f,white,155,true);
+        label(body,fmt::format("{:.0f}%",position.scale*100.f),306,147,.35f,white,65);
+        button("-",349,147,26,21,[this] {
+            position.scale=std::max(.65f,position.scale-.1f);
+            place();saveLayout();persist();refresh();
+        },false,position.scale>.65f);
+        button("+",388,147,26,21,[this] {
+            position.scale=std::min(1.25f,position.scale+.1f);
+            place();saveLayout();persist();refresh();
+        },false,position.scale<1.25f);
+        rectangle(body,16,99,392,27,surface(31));
+        label(body,"Theme",24,112,.29f,white,160,true);
+        button("Dark",302,112,76,20,[this]{change([]{Mod::get()->setSavedValue<bool>("panel-light",false);});},!lightTheme());
+        button("Light",379,112,66,20,[this]{change([]{Mod::get()->setSavedValue<bool>("panel-light",true);});},lightTheme());
+        button("Center window",112,78,186,25,[this]{
+            position.x=position.y=.5f;place();saveLayout();persist();refresh();
+        });
+        button("Reset layout",312,78,186,25,[this]{
+            position={};place();saveLayout();persist();refresh();
+        });
+        label(body,"The panel scales down to fit smaller windows.",18,44,.26f,muted,390,true);
+    }
     void render() {
         if(body) body->removeFromParentAndCleanup(true);
         body=cocos2d::CCNode::create();
         if (!body) return;
         body->setPosition({0,0});
         m_mainLayer->addChild(body,5);
-        rectangle(body,0,0,width,height,{17,19,27,255});
-        rectangle(body,12,235,400,1,{53,60,78,255});
-        label(body,"ZADKIEL",24,252,.53f,white,192,true);
-        label(body,"INPUT CORRECTION",340,252,.23f,muted,130);
-        std::array<std::string,3> titles{"Timing","Compatibility","Diagnostics"};
-        for(int i=0;i<3;++i)
-            button(titles[i],81.f+131.f*i,222,126,22,[this,i]{page=i;notice.clear();refresh();},page==i);
+        rounded(body,-3,-5,width+6,height+6,12.f,{0,0,0,65});
+        rounded(body,0,0,width,height,11.f,surface(61));
+        rounded(body,1,1,width-2,height-2,10.f,surface(21));
+        rectangle(body,12,235,400,1,surface(55));
+        label(body,"zadkiel",20,260,.48f,white,190,true);
+        label(body,"input correction",21,246,.23f,muted,190,true);
+        rounded(body,190,258,44,2,1.f,surface(88));
+        rounded(body,200,253,24,2,1.f,surface(88));
+        bool on=getBool("adaptive-early");
+        button(on?"Enabled":"Disabled",321,256,90,21,[this]{
+            change([]{setBool("adaptive-early",!getBool("adaptive-early"));});
+        },on);
+        rounded(body,273,253,5,5,2.5f,on?cocos2d::ccColor4B{150,216,169,255}:surface(110));
+        button("x",395,257,25,23,[this]{onClose(nullptr);});
+        std::array<std::string,4> titles{"Timing","Compatibility","Diagnostics","Appearance"};
+        for(int i=0;i<4;++i)
+            button(titles[i],65.f+98.f*i,222,94,22,[this,i]{page=i;notice.clear();saveLayout();refresh();},page==i);
         if(page==0) timing();
         else if(page==1) modes();
-        else diagnostics();
-        rectangle(body,12,18,400,1,{53,60,78,255});
+        else if(page==2) diagnostics();
+        else appearance();
+        rectangle(body,12,18,400,1,surface(55));
         std::string status=notice;
         if(status.empty()) {
             if(getBool("script-test") || getBool("delay-test")) status="Diagnostic input test overrides adaptive correction.";
@@ -240,10 +366,46 @@ class Panel : public geode::Popup {
     bool initPanel() {
         if(!geode::Popup::init(width,height)) return false;
         m_bgSprite->setVisible(false);
+        m_closeBtn->setVisible(false);
+        m_closeBtn->setEnabled(false);
+        m_noElasticity=true;
+        restoreLayout();
         render();
         return true;
     }
+    bool ccTouchBegan(cocos2d::CCTouch* touch,cocos2d::CCEvent*) override {
+        if(closed || !touch) return false;
+        auto point=m_mainLayer->convertToNodeSpace(touch->getLocation());
+        if(dragID<0 && point.x>=0 && point.x<270 && point.y>=235 && point.y<=height) {
+            dragID=touch->getID();
+            dragOffset=m_mainLayer->getPosition()-touch->getLocation();
+        }
+        return true;
+    }
+    void ccTouchMoved(cocos2d::CCTouch* touch,cocos2d::CCEvent*) override {
+        if(!touch || touch->getID()!=dragID) return;
+        auto win=cocos2d::CCDirector::sharedDirector()->getWinSize();
+        if(win.width<=0 || win.height<=0) return;
+        auto center=touch->getLocation()+dragOffset;
+        position.x=center.x/win.width;
+        position.y=center.y/win.height;
+        position=sanitizePanel(position);
+        place();
+    }
+    void finishDrag(cocos2d::CCTouch* touch) {
+        if(touch && touch->getID()==dragID) {
+            dragID=-1;
+            saveLayout();
+            persist();
+        }
+    }
+    void ccTouchEnded(cocos2d::CCTouch* touch,cocos2d::CCEvent*) override {finishDrag(touch);}
+    void ccTouchCancelled(cocos2d::CCTouch* touch,cocos2d::CCEvent*) override {finishDrag(touch);}
 public:
+    void show() override {
+        geode::Popup::show();
+        place();
+    }
     static Panel* create() {
         auto* p=new Panel();
         if(p->initPanel()) {p->autorelease();return p;}
@@ -251,6 +413,10 @@ public:
         return nullptr;
     }
     void onClose(cocos2d::CCObject* sender) override {
+        if(closed) return;
+        closed=true;
+        dragID=-1;
+        saveLayout();
         persist();
         geode::Popup::onClose(sender);
     }
@@ -265,6 +431,7 @@ inline void attach(cocos2d::CCLayer* layer) {
     if(!button) return;
     button->setID("zadkiel-launcher");
     button->setPosition({47.f,56.f});
+    button->setScaleMultiplier(.96f);
     layer->addChild(button,100);
 }
 }

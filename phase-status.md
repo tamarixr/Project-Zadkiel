@@ -119,3 +119,9 @@ Open Zadkiel from the main menu or pause menu. Timing has five presets and three
 ## Alpha.11
 
 The command-loop delta is measured in seconds, but PlayerObject::update and the native collision simulation use 60 Hz frame units. A normal 240 TPS native player delta is 0.25, not 1/240. This mismatch prevented alpha.10 from reaching prediction on ordinary player updates. Alpha.11 uses the correct native delta for adaptive prediction, trajectory audits and historical replay. It accepts a small tolerance around ordinary 240 TPS steps and still bypasses nonstandard steps and time warp. The overlay, diagnostics and log show the measured native delta. Missing simulation guards report their hook name when available. The command clock used by diagnostic tests is unchanged. The fix is based on Afterflow's TICK_DURATION and PlayerObject::update path; runtime verification remains pending.
+
+## Alpha.12 panel redesign
+
+The panel uses Seraphium's monochrome visual style as a reference: rounded surfaces, Segoe UI text, compact metric cards and switch controls. It still uses native Cocos/Geode nodes rather than Seraphium's Rust/OpenGL renderer. Drag the title bar to move it. The Appearance tab adjusts the scale, switches between dark and light, centers the window or resets the layout. Position, requested scale, theme and last tab are saved locally. The panel fits within the game viewport at opening and when moved or scaled. It remains modal and opens from the main and pause menus; no gameplay input is intentionally changed by the redesign. The standalone layout test checks bounds on small and large viewports. Native rendering and mouse interaction need in-game verification.
+
+The header also acts as a master correction toggle. The text renderer tries Segoe UI, then Arial, then the original game bitmap font if native system-font creation fails. Layout fitting reserves space for the panel shadow.
