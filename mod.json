@@ -5,7 +5,7 @@
   },
   "id": "tamarixr.zadkiel",
   "name": "Zadkiel",
-  "version": "v0.1.0-alpha.4",
+  "version": "v0.1.0-alpha.5",
   "developer": "angel",
   "description": "Experimental practice-mode input prediction and physics audit.",
   "settings": {
@@ -86,6 +86,42 @@
     "show-overlay": {
       "name": "Prediction overlay",
       "description": "Show prediction and scheduled correction counts.",
+      "type": "bool",
+      "default": false
+    },
+    "linked-dual": {
+      "name": "Linked dual prediction (experimental)",
+      "description": "Predict both players with shared jump input. Independent two-player controls are unsupported.",
+      "type": "bool",
+      "default": false
+    },
+    "static-slopes": {
+      "name": "Static slope prediction (experimental)",
+      "description": "Allow native collision prediction on slopes without moving effects.",
+      "type": "bool",
+      "default": false
+    },
+    "portal-boundaries": {
+      "name": "Portal boundary prediction (experimental)",
+      "description": "Allow portals in a test level, but reject simulations that reach one.",
+      "type": "bool",
+      "default": false
+    },
+    "trajectory-audit": {
+      "name": "Ghost trajectory audit",
+      "description": "Compare sampled one-command ghost predictions with actual player observations when no input occurs.",
+      "type": "bool",
+      "default": false
+    },
+    "require-trajectory": {
+      "name": "Require matching trajectory samples",
+      "description": "Require eight matching sampled observations before adaptive correction; enables the trajectory audit.",
+      "type": "bool",
+      "default": false
+    },
+    "verbose-trace": {
+      "name": "Verbose timing trace",
+      "description": "Log frame, command and input records. Snapshot audit enables these records automatically.",
       "type": "bool",
       "default": false
     }

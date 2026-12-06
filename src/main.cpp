@@ -10,6 +10,7 @@
 #include "native_snapshot.hpp"
 #include "ghost_prediction.hpp"
 #include "historical_replay.hpp"
+#include "trajectory_audit.hpp"
 #include <Geode/binding/UILayer.hpp>
 #include <Geode/binding/RingObject.hpp>
 #include <Geode/modify/PlayerObject.hpp>
@@ -23,6 +24,7 @@ using namespace geode::prelude;
 namespace audit = zadkiel::audit;
 namespace ghost = zadkiel::ghost;
 namespace historical = zadkiel::historical;
+namespace trajectory = zadkiel::trajectory;
 namespace {
     Hook* frameHook = nullptr;
     Hook* commandHook = nullptr;
@@ -62,17 +64,22 @@ namespace {
             enabled(pauseHook) && enabled(audit::restoreHook);
     }
     std::uint64_t traceLimit() { return audit::enabled() ? 60000 : 20000; }
+    bool traceEnabled() {
+        return audit::enabled() || Mod::get()->getSettingValue<bool>("verbose-trace");
+    }
     bool active(GJBaseGameLayer* layer) {
         return static_cast<GJBaseGameLayer*>(PlayLayer::get()) == layer;
     }
     bool canDeliver(GJBaseGameLayer& layer) {
         auto* play = PlayLayer::get();
         return play && active(&layer) && layer.m_player1 && !layer.m_player1->m_isDead &&
-            !play->m_isPaused && !play->m_hasCompletedLevel && !layer.m_levelEndAnimationStarted;
+            !play->m_isPaused && !play->m_hasCompletedLevel && !layer.m_levelEndAnimationStarted &&
+            (!layer.m_gameState.m_isDualMode || (layer.m_player2 && !layer.m_player2->m_isDead));
     }
     bool testLevel(GJBaseGameLayer& layer) {
         return canDeliver(layer) && lifecycleReady() && inputsReady() && ready() &&
-            layer.m_isPracticeMode && !layer.m_isPlatformer && !layer.m_gameState.m_isDualMode;
+            layer.m_isPracticeMode && !layer.m_isPlatformer &&
+            (!layer.m_gameState.m_isDualMode || ghost::linkedDual(*PlayLayer::get()));
     }
     bool delayTest() { return Mod::get()->getSettingValue<bool>("delay-test"); }
     bool adaptive() { return Mod::get()->getSettingValue<bool>("adaptive-early"); }
@@ -98,6 +105,7 @@ namespace {
     }
     void cancel(GJBaseGameLayer& layer, bool flushInputs) {
         historical::clear();
+        trajectory::check.reset();
         bool held = scriptHeld;
         eligible = scriptArmed = scriptHeld = false;
         shiftedDelay = 0;
@@ -155,7 +163,7 @@ class $modify(ZadkielTrace, GJBaseGameLayer) {
     void update(float dt) {
         if (active(this) && ready()) {
             ++frame;
-            if (sequence < traceLimit() && frame <= 120000)
+            if (traceEnabled() && sequence < traceLimit() && frame <= 120000)
                 log::info("[Zadkiel] frame={} dt={:.9f}", frame, dt);
         }
         GJBaseGameLayer::update(dt);
@@ -177,7 +185,8 @@ class $modify(ZadkielTrace, GJBaseGameLayer) {
                         }
                     }
                     if (label) {
-                        auto value = fmt::format("Zadkiel | +{} | {}/{} | raw {}", lastDelay, corrections, predictions, rawFallbacks);
+                        auto value = fmt::format("Zadkiel | +{} | {}/{} | raw {} | check {}/{}", lastDelay, corrections, predictions,
+                            rawFallbacks, trajectory::check.matched, trajectory::check.mismatched);
                         label->setString(value.c_str());
                     }
                 } else if (node) ui->removeChild(node, true);
@@ -187,7 +196,7 @@ class $modify(ZadkielTrace, GJBaseGameLayer) {
 
     void processQueuedButtons(float dt, bool clearInputQueue) {
         bool ours = active(this) && inputsReady() && ready();
-        if (ours && sequence < traceLimit()) {
+        if (ours && traceEnabled() && sequence < traceLimit()) {
             for (auto const& input : m_queuedButtons) {
                 if (queueSequence >= traceLimit()) break;
                 log::info("[Zadkiel] queued={} frame={} cmd={} button={} down={} p2={} native_step={} timestamp={:.17g}",
@@ -207,20 +216,22 @@ class $modify(ZadkielTrace, GJBaseGameLayer) {
     void handleButton(bool down, int button, bool isPlayer1) {
         if (ghost::running) { ghost::unsupported = true; return; }
         if (active(this) && inputsReady() && ready()) {
+            trajectory::check.invalidate();
             if (!injecting) {
                 if (scriptHeld || (scriptArmed && (inCommand || down))) {
                     log::info("[Zadkiel] script cancelled by native input");
                     cancel(*this, true);
                 }
                 bool canShift = inQueue && inCommand && eligible && !playerUpdated && testLevel(*this) &&
-                    timingEnabled() && !scriptTest() && isPlayer1 && button == 1;
+                    timingEnabled() && !scriptTest() && isPlayer1 && button == 1 &&
+                    (!m_gameState.m_isDualMode || !delayTest());
                 unsigned delay = 0;
                 if (canShift) {
                     if (!pending.empty()) {
                         if (!down) delay = shiftedDelay;
                     } else if (delayTest()) {
                         delay = down ? 1u : shiftedDelay;
-                    } else if (adaptive() && !playerUpdated) {
+                    } else if (adaptive() && !playerUpdated && trajectory::allowsCorrection()) {
                         auto result = ghost::evaluate(*PlayLayer::get(), down, down ? 0u : shiftedDelay);
                         ++predictions;
                         lastDelay = 0;
@@ -248,7 +259,7 @@ class $modify(ZadkielTrace, GJBaseGameLayer) {
                 if (isPlayer1 && button == 1) shiftedDelay = 0;
             }
             historical::record(down, button, isPlayer1, inCommand && inQueue && !injecting && !playerUpdated);
-            if (sequence <= traceLimit() && dispatchSequence < traceLimit()) {
+            if (traceEnabled() && sequence <= traceLimit() && dispatchSequence < traceLimit()) {
                 auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
                     std::chrono::steady_clock::now().time_since_epoch()).count();
                 log::info("[Zadkiel] dispatch={} frame={} cmd={} button={} down={} p2={} native_step={} observed_ns={}",
@@ -274,13 +285,13 @@ class $modify(ZadkielTrace, GJBaseGameLayer) {
         inCommand = true;
         playerUpdated = false;
         eligible = commandClock.begin(index, dt, isHalfTick, m_gameState.m_timeWarp);
-        if (sequence <= traceLimit()) {
+        if (traceEnabled() && sequence <= traceLimit()) {
             log::info("[Zadkiel] cmd={} frame={} dt={:.9f} half={} last={} index={} step={} warp={:.6f}",
                 sequence, frame, dt, static_cast<int>(isHalfTick),
                 static_cast<int>(isLastTick), index, m_currentStep, m_gameState.m_timeWarp);
         }
         bool const level = testLevel(*this);
-        if (level && eligible && historical::enabled() && !delayTest() && !scriptTest() && pending.empty())
+        if (level && eligible && !m_gameState.m_isDualMode && historical::enabled() && !delayTest() && !scriptTest() && pending.empty())
             historical::capture(*PlayLayer::get(), index);
         else historical::clear();
         if (!level) {
@@ -290,24 +301,31 @@ class $modify(ZadkielTrace, GJBaseGameLayer) {
             if (!pending.empty()) drain(*this, all);
             shiftedDelay = 0;
         }
-        if (level && scriptTest() && audit::ready()) {
+        if (level && eligible && !scriptTest() && pending.empty() && !delayTest())
+            trajectory::arm(*PlayLayer::get(), sequence);
+        else if (!level || !eligible || scriptTest() || delayTest())
+            trajectory::check.reset();
+        if (level && !m_gameState.m_isDualMode && scriptTest() && audit::ready()) {
             if (eligible) scripted(*this, index);
             else if (scriptHeld) cancel(*this, true);
         } else if (scriptArmed || scriptHeld) cancel(*this, canDeliver(*this));
         GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
         inCommand = false;
         if (!active(this) || epoch != audit::epoch) {
+            trajectory::check.reset();
             commandClock.reset();
             eligible = false;
             return;
         }
         bool full = commandClock.end(m_gameState.m_commandIndex);
+        trajectory::finish(*PlayLayer::get(), seq, full);
         eligible = false;
         if (pending.hasDue(sequence)) {
             log::warn("[Zadkiel] missed input delivery boundary; flushing pending inputs");
             cancel(*this, canDeliver(*this));
         }
         if (!full) {
+            trajectory::check.reset();
             historical::clear();
             if (!pending.empty() || scriptHeld) cancel(*this, canDeliver(*this));
         }
@@ -392,7 +410,7 @@ class $modify(ZadkielCheckpointAudit, PlayLayer) {
 
     void destroyPlayer(PlayerObject* player, GameObject* object) {
         if (ghost::running) {
-            if (player == ghost::player) ghost::dead = true;
+            if (ghost::isGhost(player)) ghost::dead = true;
             else ghost::unsupported = true;
             return;
         }
@@ -459,7 +477,11 @@ class $modify(ZadkielGuardPlayerObject, PlayerObject) {
         PlayerObject::playDeathEffect();
     }
     void playerDestroyed(bool noEffects) {
-        if (ghost::running) { ghost::dead = true; return; }
+        if (ghost::running) {
+            if (ghost::isGhost(static_cast<PlayerObject*>(this))) ghost::dead = true;
+            else ghost::unsupported = true;
+            return;
+        }
         PlayerObject::playerDestroyed(noEffects);
     }
     void playCompleteEffect(bool noEffects, bool instant) {
@@ -468,7 +490,7 @@ class $modify(ZadkielGuardPlayerObject, PlayerObject) {
     }
     void ringJump(RingObject* object, bool skipCheck) {
         if (ghost::running) {
-            if (!ghost::interactions || static_cast<PlayerObject*>(this) != ghost::player ||
+            if (!ghost::interactions || !ghost::isGhost(static_cast<PlayerObject*>(this)) ||
                 !ghost::interactionType(object) || !ghost::remember(object)) {
                 ghost::unsupported = true;
                 return;
@@ -579,7 +601,7 @@ class $modify(ZadkielGuardGJBaseGameLayer, GJBaseGameLayer) {
         ghost::require(self, "GJBaseGameLayer::collisionCheckObjects");
     }
     void playerTouchedRing(PlayerObject* p, RingObject* r) {
-        if (ghost::running && (!ghost::interactions || p != ghost::player ||
+        if (ghost::running && (!ghost::interactions || !ghost::isGhost(p) ||
             !ghost::interactionType(r) || !ghost::remember(r))) {
             ghost::unsupported = true;
             return;
@@ -627,7 +649,7 @@ class $modify(ZadkielGuardGJBaseGameLayer, GJBaseGameLayer) {
         GJBaseGameLayer::activateItemCompareTrigger(object, keys);
     }
     bool canBeActivatedByPlayer(PlayerObject* p, EffectGameObject* o) {
-        if (ghost::running && (!ghost::interactions || p != ghost::player ||
+        if (ghost::running && (!ghost::interactions || !ghost::isGhost(p) ||
             !ghost::interactionType(o) || !ghost::remember(o))) {
             ghost::unsupported = true;
             return false;
@@ -639,20 +661,31 @@ class $modify(ZadkielGuardGJBaseGameLayer, GJBaseGameLayer) {
             GJBaseGameLayer::collisionCheckObjects(p, objects, count, dt);
             return;
         }
-        if (p != ghost::player || !objects || count < 0 ||
+        if (!ghost::isGhost(p) || !objects || count < 0 ||
             static_cast<std::size_t>(count) > objects->size() || count > 512) {
             ghost::unsupported = true;
             return;
         }
+        std::vector<GameObject*> relevant;
+        relevant.reserve(static_cast<std::size_t>(count));
         for (int i = 0; i < count; ++i) {
             auto* o = (*objects)[static_cast<std::size_t>(i)];
             if (!o) continue;
+            if (ghost::portals && ghost::portalType(o)) {
+                if (p->getObjectRect().intersectsRect(o->getObjectRect())) {
+                    ghost::unsupported = true;
+                    return;
+                }
+                continue;
+            }
             if (!ghost::allowed(o) || !ghost::remember(o)) {
                 ghost::unsupported = true;
                 return;
             }
+            if (o->m_objectType != GameObjectType::Decoration) relevant.push_back(o);
         }
-        GJBaseGameLayer::collisionCheckObjects(p, objects, count, dt);
+        if (!relevant.empty())
+            GJBaseGameLayer::collisionCheckObjects(p, &relevant, static_cast<int>(relevant.size()), dt);
     }
 };
 

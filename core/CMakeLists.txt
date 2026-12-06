@@ -11,3 +11,6 @@ add_test(NAME live COMMAND zadkiel-live-test)
 
 add_executable(zadkiel-prediction-test ../tests/prediction.cpp)
 add_test(NAME prediction COMMAND zadkiel-prediction-test)
+
+add_executable(zadkiel-trajectory-test ../tests/trajectory.cpp)
+add_test(NAME trajectory COMMAND zadkiel-trajectory-test)

@@ -11,3 +11,8 @@
 - Add experimental static gamemodes and basic orb/pad prediction.
 - Test historical input candidates using native player checkpoint replay.
 - Fix the ghost journal's LLVM link failure and deliver queued inputs at the native input phase.
+- Add experimental linked dual and static slope prediction.
+- Reject candidates crossing portal boundaries or active moving effects.
+- Compare sampled ghost trajectories with native player observations.
+- Disable per-command trace logging by default.
+- Reject historical candidates that cross recorded jumps.

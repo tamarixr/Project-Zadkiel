@@ -83,3 +83,11 @@ The historical replay audit captures up to nine native player checkpoints and ac
 The optional HUD displays prediction attempts, scheduled corrections and raw fallbacks. Scheduled corrections can be cancelled by a lifecycle change. Early correction remains opt-in. The native state comparison covers only the observed subset, not every mutable game object.
 
 Alpha.3 passed the Python and C++ tests and native compilation, but LLVM failed to link the inline thread-local ghost journal. Alpha.4 changes nontrivial ghost and historical storage to single-translation-unit game-thread storage. Pending inputs are delivered at the queued-input boundary, with a player-update fallback. A missed boundary cancels the experimental schedule. These changes have not been built or runtime-tested yet.
+
+## Alpha.5
+
+Alpha.4 passed Windows CI. Linked dual prediction, static slopes and portal boundaries are optional. Both linked players must survive the entire candidate; independent two-player controls and platformer remain unsupported. Portal boundaries reject a candidate that contacts a supported portal type, rather than predicting the transition. Moving, rotating and scaling effects are rejected. The static object allowlist remains restrictive and levels with arbitrary triggers may not be eligible.
+
+Ghost trajectory audit samples one ordinary command every 16 command calls. The expected ghost player observation is compared to the real observation after the native command. Any input invalidates that sample. Require matching trajectory samples optionally gates adaptive prediction on eight consecutive matching samples. It is an exact subset comparison, not proof of full-state restoration or of every input path. The HUD includes match/mismatch counts. Historical replay remains single-player and audit-only; late correction and death rescue are not enabled.
+
+The alpha.5 audit resets its match streak on unsupported sampled state, command-boundary failures, mode changes, and diagnostic mode changes. It does not certify future steps. The historical candidate search rejects overlapping recorded jump events. Verbose timing traces are disabled by default; the binary snapshot audit enables them automatically.

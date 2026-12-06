@@ -31,9 +31,9 @@ inline std::vector<std::uint64_t> observe(PlayerObject* p) {
 inline void capture(PlayLayer& play, unsigned index) {
     if (!enabled() || ghost::failed || !ghost::guardsReady()) { clear(); return; }
     try {
-        ghost::interactions = false;
+        ghost::configure(true);
         auto deadline = Clock::now() + ghost::budget();
-        if (!ghost::supported(play, deadline) || Mod::get()->getSettingValue<bool>("extended-modes")) {
+        if (play.m_gameState.m_isDualMode || !ghost::supported(play, deadline) || Mod::get()->getSettingValue<bool>("extended-modes")) {
             clear(); return;
         }
         if (!history.empty() && index != history.back().index + 2) clear();
@@ -109,8 +109,8 @@ inline void evaluate(PlayLayer& play, bool down) {
     if (!enabled() || ghost::failed || !ghost::guardsReady() || history.size() < 2 || !history.back().events.empty()) return;
     auto deadline = Clock::now() + ghost::budget();
     try {
-        ghost::interactions = false;
-        if (!ghost::supported(play, deadline)) return;
+        ghost::configure(true);
+        if (play.m_gameState.m_isDualMode || !ghost::supported(play, deadline)) return;
         auto before = audit::capture(play, 0, false);
         auto jumps = play.m_jumps;
         auto attempts = play.m_attempts;
@@ -126,6 +126,9 @@ inline void evaluate(PlayLayer& play, bool down) {
             if (Clock::now() >= deadline) break;
             auto start = history.size()-1-depth;
             if (!history[start].events.empty()) break;
+            auto held = history[start].held.find(static_cast<int>(PlayerButton::Jump));
+            bool wasHeld = held != history[start].held.end() && held->second;
+            if (wasHeld == down) break;
             auto baseline = replay(play, start, down, false, deadline);
             if (!unchanged()) { failed = ghost::failed = true; break; }
             if (baseline != Probe::survives) {

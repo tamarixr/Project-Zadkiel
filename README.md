@@ -55,3 +55,11 @@ The historical replay audit captures up to nine native player checkpoints and ac
 The optional HUD displays prediction attempts, scheduled corrections and raw fallbacks. Scheduled corrections can be cancelled by a lifecycle change. Early correction remains opt-in. The native state comparison covers only the observed subset, not every mutable game object.
 
 The alpha.4 release search tries the earlier press's delay first when possible, then falls back to raw input and smaller offsets. A release arriving while its press is still queued keeps that offset; this case is not separately simulated.
+
+## Alpha.5
+
+Alpha.4 passed Windows CI. Linked dual prediction, static slopes and portal boundaries are optional. Both linked players must survive the entire candidate; independent two-player controls and platformer remain unsupported. Portal boundaries reject a candidate that contacts a supported portal type, rather than predicting the transition. Moving, rotating and scaling effects are rejected. The static object allowlist remains restrictive and levels with arbitrary triggers may not be eligible.
+
+Ghost trajectory audit samples one ordinary command every 16 command calls. The expected ghost player observation is compared to the real observation after the native command. Any input invalidates that sample. Require matching trajectory samples optionally gates adaptive prediction on eight consecutive matching samples. It is an exact subset comparison, not proof of full-state restoration or of every input path. The HUD includes match/mismatch counts. Historical replay remains single-player and audit-only; late correction and death rescue are not enabled.
+
+Verbose timing trace is off by default to avoid logging every command during normal tests. Snapshot audit enables it automatically. Historical candidate search stops rather than moving an event across another recorded jump or repeating an already-held input.

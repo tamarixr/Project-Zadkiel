@@ -10,6 +10,7 @@
 #include <vector>
 #include <utility>
 #include <Geode/binding/RingObject.hpp>
+#include <Geode/binding/LevelSettingsObject.hpp>
 #include <cstdint>
 #include "native_snapshot.hpp"
 #include "../core/prediction.hpp"
@@ -18,6 +19,9 @@ namespace zadkiel::ghost {
 using namespace geode::prelude;
 using Clock = std::chrono::steady_clock;
 inline thread_local PlayerObject* player = nullptr;
+inline thread_local PlayerObject* player2 = nullptr;
+inline thread_local bool dual = false;
+inline bool isGhost(PlayerObject* p) { return p && (p == player || p == player2); }
 inline thread_local cocos2d::CCLayer* layer = nullptr;
 inline thread_local PlayLayer* owner = nullptr;
 inline thread_local bool running = false, dead = false, unsupported = false, failed = false;
@@ -28,6 +32,8 @@ struct ObjectState {
 };
 static std::vector<ObjectState> journal;
 inline thread_local bool interactions = false;
+inline thread_local bool slopes = false, portals = false;
+static std::vector<GameObject*> boundaries;
 inline thread_local unsigned ghostChildren = 0;
 inline unsigned setting(char const* key, unsigned lo, unsigned hi) {
     auto value = Mod::get()->getSettingValue<std::int64_t>(key);
@@ -48,10 +54,41 @@ inline bool guardsReady() {
     return !guardMissing && !guards.empty() && std::all_of(guards.begin(), guards.end(),
         [](Hook* hook){ return hook && hook->isEnabled(); });
 }
+inline bool linkedDual(PlayLayer& play) {
+    return play.m_gameState.m_isDualMode && play.m_levelSettings &&
+        !play.m_levelSettings->m_twoPlayerMode && play.m_player2 &&
+        Mod::get()->getSettingValue<bool>("linked-dual");
+}
+inline bool portalType(GameObject* o) {
+    if (!o) return false;
+    switch (o->m_objectType) {
+        case GameObjectType::InverseGravityPortal:
+        case GameObjectType::NormalGravityPortal:
+        case GameObjectType::ShipPortal:
+        case GameObjectType::CubePortal:
+        case GameObjectType::InverseMirrorPortal:
+        case GameObjectType::NormalMirrorPortal:
+        case GameObjectType::BallPortal:
+        case GameObjectType::RegularSizePortal:
+        case GameObjectType::MiniSizePortal:
+        case GameObjectType::UfoPortal:
+        case GameObjectType::DualPortal:
+        case GameObjectType::SoloPortal:
+        case GameObjectType::WavePortal:
+        case GameObjectType::RobotPortal:
+        case GameObjectType::TeleportPortal:
+        case GameObjectType::SpiderPortal:
+        case GameObjectType::SwingPortal:
+        case GameObjectType::GravityTogglePortal:
+            return true;
+        default: return false;
+    }
+}
 inline bool staticType(GameObject* o) {
     return o && !o->m_isTrigger &&
         (o->m_objectType == GameObjectType::Solid || o->m_objectType == GameObjectType::Hazard ||
-         o->m_objectType == GameObjectType::Decoration);
+         o->m_objectType == GameObjectType::Decoration ||
+         (slopes && o->m_objectType == GameObjectType::Slope));
 }
 inline bool interactionType(GameObject* o) {
     if (!o) return false;
@@ -69,19 +106,43 @@ inline bool interactionType(GameObject* o) {
 inline bool allowed(GameObject* o) {
     return staticType(o) || (interactions && interactionType(o));
 }
+inline bool supportedPlayer(PlayerObject* p, bool extended) {
+    return p && !p->m_isDead && (extended || !(p->m_isShip || p->m_isBird || p->m_isBall ||
+        p->m_isDart || p->m_isRobot || p->m_isSpider || p->m_isSwing)) && !p->m_isDashing &&
+        (slopes || !p->m_isOnSlope) && !p->m_isSideways && !p->m_isGoingLeft && !p->m_affectedByForces &&
+        !p->m_isLocked && !p->m_controlsDisabled &&
+        (interactions || !p->m_touchingRings || !p->m_touchingRings->count());
+}
+inline void configure(bool staticOnly = false) {
+    interactions = !staticOnly && Mod::get()->getSettingValue<bool>("basic-interactions");
+    slopes = !staticOnly && Mod::get()->getSettingValue<bool>("static-slopes");
+    portals = !staticOnly && Mod::get()->getSettingValue<bool>("portal-boundaries");
+}
 inline bool supported(PlayLayer& play, Clock::time_point deadline) {
-    auto* p = play.m_player1;
+    boundaries.clear();
+    dual = play.m_gameState.m_isDualMode;
     bool extended = Mod::get()->getSettingValue<bool>("extended-modes");
-    if (!p || p->m_isDead || (!extended && (p->m_isShip || p->m_isBird || p->m_isBall ||
-        p->m_isDart || p->m_isRobot || p->m_isSpider || p->m_isSwing)) || p->m_isDashing ||
-        p->m_isOnSlope || p->m_isSideways || p->m_isGoingLeft || p->m_affectedByForces ||
-        p->m_isLocked || p->m_controlsDisabled ||
-        (!interactions && p->m_touchingRings && p->m_touchingRings->count()) || !play.m_objects ||
-        play.m_objects->count() > 2048) return false;
+    if (play.m_isPlatformer || !supportedPlayer(play.m_player1, extended) ||
+        (dual && (!linkedDual(play) || !supportedPlayer(play.m_player2, extended))) ||
+        !play.m_objects || play.m_objects->count() > 2048 ||
+        !play.m_gameState.m_moveEffectInstances.empty() || !play.m_gameState.m_rotateEffectInstances.empty() ||
+        !play.m_gameState.m_scaleEffectInstances.empty()) return false;
     for (auto* object : CCArrayExt<GameObject*>(play.m_objects)) {
-        if (Clock::now() >= deadline || !allowed(object)) return false;
+        if (Clock::now() >= deadline || !object) return false;
+        if (portals && portalType(object)) {
+            if (boundaries.size() >= 128) return false;
+            boundaries.push_back(object);
+        } else if (!allowed(object)) return false;
     }
     return true;
+}
+inline bool portalContact(PlayerObject* p) {
+    if (!p) return false;
+    auto rect = p->getObjectRect();
+    for (auto* object : boundaries) {
+        if (rect.intersectsRect(object->getObjectRect())) return true;
+    }
+    return false;
 }
 inline void restoreObjects() {
     for (auto const& entry : journal) {
@@ -111,23 +172,28 @@ struct Scope {
     ~Scope() {
         restoreObjects();
         if (player) player->stopAllActions();
+        if (player2) player2->stopAllActions();
         if (layer && player) {
             auto* children = layer->getChildren();
             while (children && children->count() > ghostChildren) {
                 auto* node = static_cast<cocos2d::CCNode*>(children->lastObject());
-                if (node == player) break;
+                if (isGhost(typeinfo_cast<PlayerObject*>(node))) break;
                 layer->removeChild(node, true);
             }
         }
         running = false;
     }
 };
+inline void releaseGhost(PlayerObject*& p) {
+    if (!p) return;
+    p->removeFromParentAndCleanup(true);
+    p->release();
+    p = nullptr;
+}
 inline void drop() {
-    if (player) {
-        player->removeFromParentAndCleanup(true);
-        player->release();
-        player = nullptr;
-    }
+    releaseGhost(player);
+    releaseGhost(player2);
+    boundaries.clear();
     if (layer) {
         layer->removeAllChildrenWithCleanup(true);
         layer->release();
@@ -136,21 +202,29 @@ inline void drop() {
     owner = nullptr;
     ghostChildren = 0;
 }
+inline PlayerObject* createGhost(PlayLayer& play) {
+    auto* p = PlayerObject::create(1, 1, &play, layer, true);
+    if (!p) return nullptr;
+    p->retain();
+    p->setVisible(false);
+    p->m_playEffects = false;
+    p->unscheduleUpdate();
+    p->stopAllActions();
+    layer->addChild(p);
+    return p;
+}
 inline bool prepare(PlayLayer& play) {
-    if (player && owner == &play) return true;
     if (owner && owner != &play) return false;
-    layer = cocos2d::CCLayer::create();
-    if (!layer) return false;
-    layer->retain();
-    owner = &play;
-    player = PlayerObject::create(1, 1, &play, layer, true);
+    if (!layer) {
+        layer = cocos2d::CCLayer::create();
+        if (!layer) return false;
+        layer->retain();
+        owner = &play;
+    }
+    if (!player) player = createGhost(play);
     if (!player) { drop(); return false; }
-    player->retain();
-    player->setVisible(false);
-    player->m_playEffects = false;
-    player->unscheduleUpdate();
-    player->stopAllActions();
-    layer->addChild(player);
+    if (dual && !player2) player2 = createGhost(play);
+    if (dual && !player2) { drop(); return false; }
     ghostChildren = layer->getChildrenCount();
     return true;
 }
@@ -279,6 +353,27 @@ inline void copy(PlayerObject& dst, PlayerObject& src) {
     dst.m_wasTouchingGround = src.m_wasTouchingGround;
     dst.m_isMoving = src.m_isMoving;
     dst.m_fallStartY = src.m_fallStartY;
+    dst.m_currentSlope = src.m_currentSlope;
+    dst.m_currentSlope2 = src.m_currentSlope2;
+    dst.m_currentPotentialSlope = src.m_currentPotentialSlope;
+    dst.m_isCollidingWithSlope = src.m_isCollidingWithSlope;
+    dst.m_collidingWithSlopeId = src.m_collidingWithSlopeId;
+    dst.m_slopeAngle = src.m_slopeAngle;
+    dst.m_slopeAngleRadians = src.m_slopeAngleRadians;
+    dst.m_slopeRotation = src.m_slopeRotation;
+    dst.m_currentSlopeYVelocity = src.m_currentSlopeYVelocity;
+    dst.m_isCurrentSlopeTop = src.m_isCurrentSlopeTop;
+    dst.m_slopeStartTime = src.m_slopeStartTime;
+    dst.m_slopeEndTime = src.m_slopeEndTime;
+    dst.m_slopeSlidingMaybeRotated = src.m_slopeSlidingMaybeRotated;
+    dst.m_stateDartSlide = src.m_stateDartSlide;
+    dst.m_lastSlopeSnapOffset = src.m_lastSlopeSnapOffset;
+    dst.m_lastSlopeSnapAtFarEdge = src.m_lastSlopeSnapAtFarEdge;
+    dst.m_lastSlopeSnapAtNearEdge = src.m_lastSlopeSnapAtNearEdge;
+    dst.m_noPotentialSlope = src.m_noPotentialSlope;
+    dst.m_slopeCenterOffset = src.m_slopeCenterOffset;
+    dst.m_slopeIsDownhill = src.m_slopeIsDownhill;
+    dst.m_collidingBetweenSteps = src.m_collidingBetweenSteps;
     dst.m_isOutOfBounds = src.m_isOutOfBounds;
     if (interactions && src.m_touchingRings && src.m_touchingRings->count()) {
         if (!dst.m_touchingRings || dst.m_touchingRings == src.m_touchingRings) {
@@ -299,26 +394,46 @@ inline void clearCollisions(PlayerObject& p) {
 }
 inline Probe step(PlayLayer& play) {
     constexpr float dt = 1.f / 240.f;
-    player->update(dt);
-    if (!dead && !unsupported) player->updateRotation(dt);
+    if (!player || (dual && !player2)) return Probe::unavailable;
+    for (auto* p : {player, dual ? player2 : nullptr}) {
+        if (!p) continue;
+        if (portalContact(p)) return Probe::unavailable;
+        p->update(dt);
+        if (!dead && !unsupported) p->updateRotation(dt);
+        if (dead || unsupported) break;
+    }
     if (!dead && !unsupported) {
-        clearCollisions(*player);
-        play.checkCollisions(player, dt, false);
+        for (auto* p : {player, dual ? player2 : nullptr}) {
+            if (!p) continue;
+            if (portalContact(p)) return Probe::unavailable;
+            clearCollisions(*p);
+            play.checkCollisions(p, dt, false);
+            if (dead || unsupported) break;
+        }
     }
     if (unsupported) return Probe::unavailable;
-    if (dead || player->m_isDead || player->m_isOutOfBounds) return Probe::dies;
+    if (dead || player->m_isDead || player->m_isOutOfBounds ||
+        (dual && (player2->m_isDead || player2->m_isOutOfBounds))) return Probe::dies;
     return Probe::survives;
+}
+inline bool copyPlayers(PlayLayer& play) {
+    if (!prepare(play) || unsupported || dead) return false;
+    copy(*player, *play.m_player1);
+    if (dual) copy(*player2, *play.m_player2);
+    return !unsupported && !dead;
 }
 inline Probe run(PlayLayer& play, bool down, unsigned delay, unsigned horizon, Clock::time_point deadline) {
     Scope scope;
-    if (!prepare(play) || unsupported || dead) return Probe::unavailable;
-    copy(*player, *play.m_player1);
-    if (unsupported || dead) return Probe::unavailable;
+    if (!copyPlayers(play)) return Probe::unavailable;
     for (unsigned tick = 0; tick < delay+horizon; ++tick) {
         if (Clock::now() >= deadline) return Probe::unavailable;
         if (tick == delay) {
-            if (down) player->pushButton(PlayerButton::Jump);
-            else player->releaseButton(PlayerButton::Jump);
+            for (auto* p : {player, dual ? player2 : nullptr}) {
+                if (!p) continue;
+                if (down) p->pushButton(PlayerButton::Jump);
+                else p->releaseButton(PlayerButton::Jump);
+                if (dead || unsupported) break;
+            }
         }
         if (unsupported) return Probe::unavailable;
         if (dead) return Probe::dies;
@@ -331,7 +446,7 @@ inline Prediction evaluate(PlayLayer& play, bool down, unsigned preferred = 0) {
     Prediction result;
     if (failed || running || !guardsReady()) return result;
     auto deadline = Clock::now() + budget();
-    interactions = Mod::get()->getSettingValue<bool>("basic-interactions");
+    configure();
     try {
         if (!supported(play, deadline)) return result;
         auto before = audit::capture(play, 0, false);
