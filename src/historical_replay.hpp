@@ -5,6 +5,7 @@
 #include <map>
 #include <vector>
 #include "ghost_prediction.hpp"
+#include "native_restore.hpp"
 
 namespace zadkiel::historical {
 using namespace geode::prelude;
@@ -79,7 +80,8 @@ inline void apply(bool down) {
     if (down) ghost::player->pushButton(PlayerButton::Jump);
     else ghost::player->releaseButton(PlayerButton::Jump);
 }
-inline Probe replay(PlayLayer& play, std::size_t start, bool down, bool moved, Clock::time_point deadline) {
+inline Probe replay(PlayLayer& play, std::size_t start, bool down, bool moved, Clock::time_point deadline,
+                    std::optional<restore::PlayerState>* candidateState = nullptr) {
     ghost::Scope scope;
     if (!load(play, history[start])) return Probe::unavailable;
     auto last = history.size()-1;
@@ -96,6 +98,10 @@ inline Probe replay(PlayLayer& play, std::size_t start, bool down, bool moved, C
     if (!moved) {
         if (observe(ghost::player) != observe(play.m_player1)) return Probe::unavailable;
         return Probe::survives;
+    }
+    if (candidateState) {
+        *candidateState = restore::save(*ghost::player);
+        if (!*candidateState || !(*candidateState)->stable || ghost::unsupported || ghost::dead) return Probe::unavailable;
     }
     auto horizon = ghost::horizon();
     for (unsigned i = 0; i < horizon; ++i) {
@@ -135,11 +141,14 @@ inline void evaluate(PlayLayer& play, bool down) {
                 log::info("[Zadkiel] historical_baseline mismatch depth={}", depth);
                 break;
             }
-            auto candidate = replay(play, start, down, true, deadline);
+            std::optional<restore::PlayerState> target;
+            auto candidate = replay(play, start, down, true, deadline, restore::enabled() ? &target : nullptr);
             if (!unchanged()) { failed = ghost::failed = true; break; }
             if (Clock::now() >= deadline || candidate == Probe::unavailable) break;
             if (candidate == Probe::survives) {
                 log::info("[Zadkiel] historical_candidate offset=-{} down={} (audit only)", depth, static_cast<int>(down));
+                if (target && restore::enabled()) restore::preview(play, &*target);
+                clear();
                 return;
             }
         }

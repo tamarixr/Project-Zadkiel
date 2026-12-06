@@ -3,6 +3,7 @@
 #include "../core/trajectory.hpp"
 
 namespace zadkiel::trajectory {
+using namespace geode::prelude;
 static TrajectoryCheck check;
 inline thread_local unsigned signature = 0;
 inline unsigned mode(PlayerObject* p) {

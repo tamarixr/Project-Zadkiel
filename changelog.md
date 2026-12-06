@@ -16,3 +16,6 @@
 - Compare sampled ghost trajectories with native player observations.
 - Disable per-command trace logging by default.
 - Reject historical candidates that cross recorded jumps.
+- Add native player restoration and rollback tests.
+- Preview historical candidate states without committing the live timeline.
+- Fix trajectory audit compilation.

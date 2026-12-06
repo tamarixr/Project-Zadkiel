@@ -14,3 +14,6 @@ add_test(NAME prediction COMMAND zadkiel-prediction-test)
 
 add_executable(zadkiel-trajectory-test ../tests/trajectory.cpp)
 add_test(NAME trajectory COMMAND zadkiel-trajectory-test)
+
+add_executable(zadkiel-restore-test ../tests/restore_transaction.cpp)
+add_test(NAME restore COMMAND zadkiel-restore-test)

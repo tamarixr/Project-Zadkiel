@@ -24,6 +24,7 @@ using namespace geode::prelude;
 namespace audit = zadkiel::audit;
 namespace ghost = zadkiel::ghost;
 namespace historical = zadkiel::historical;
+namespace restoration = zadkiel::restore;
 namespace trajectory = zadkiel::trajectory;
 namespace {
     Hook* frameHook = nullptr;
@@ -38,6 +39,7 @@ namespace {
     thread_local bool reported = false, inCommand = false, inQueue = false;
     thread_local bool eligible = false, injecting = false;
     thread_local unsigned shiftedDelay = 0;
+    thread_local bool restorationTested = false;
     thread_local bool playerUpdated = false;
     thread_local unsigned predictions = 0, corrections = 0, rawFallbacks = 0;
     thread_local int lastDelay = 0;
@@ -106,6 +108,7 @@ namespace {
     void cancel(GJBaseGameLayer& layer, bool flushInputs) {
         historical::clear();
         trajectory::check.reset();
+        restorationTested = false;
         bool held = scriptHeld;
         eligible = scriptArmed = scriptHeld = false;
         shiftedDelay = 0;
@@ -161,6 +164,7 @@ class $modify(ZadkielTrace, GJBaseGameLayer) {
     }
 
     void update(float dt) {
+        if (ghost::running) { ghost::unsupported = true; return; }
         if (active(this) && ready()) {
             ++frame;
             if (traceEnabled() && sequence < traceLimit() && frame <= 120000)
@@ -195,6 +199,7 @@ class $modify(ZadkielTrace, GJBaseGameLayer) {
     }
 
     void processQueuedButtons(float dt, bool clearInputQueue) {
+        if (ghost::running) { ghost::unsupported = true; return; }
         bool ours = active(this) && inputsReady() && ready();
         if (ours && traceEnabled() && sequence < traceLimit()) {
             for (auto const& input : m_queuedButtons) {
@@ -291,6 +296,15 @@ class $modify(ZadkielTrace, GJBaseGameLayer) {
                 static_cast<int>(isLastTick), index, m_currentStep, m_gameState.m_timeWarp);
         }
         bool const level = testLevel(*this);
+        if (level && eligible && !restorationTested && restoration::enabled() &&
+            !timingEnabled() && !scriptTest() && pending.empty() && sequence % 16 == 0) {
+            auto result = restoration::preview(*PlayLayer::get());
+            if (result) {
+                restorationTested = true;
+                historical::clear();
+                trajectory::check.reset();
+            }
+        }
         if (level && eligible && !m_gameState.m_isDualMode && historical::enabled() && !delayTest() && !scriptTest() && pending.empty())
             historical::capture(*PlayLayer::get(), index);
         else historical::clear();
@@ -456,6 +470,10 @@ class $modify(ZadkielGuardPlayerObject, PlayerObject) {
         ghost::require(self, "PlayerObject::fadeOutStreak2");
     }
     void update(float dt) {
+        if (ghost::running && !ghost::isGhost(static_cast<PlayerObject*>(this))) {
+            ghost::unsupported = true;
+            return;
+        }
         if (!ghost::running && inCommand) {
             auto* play = PlayLayer::get();
             if (play && static_cast<PlayerObject*>(this) == play->m_player1 && !playerUpdated) {

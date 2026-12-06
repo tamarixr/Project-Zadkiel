@@ -102,7 +102,7 @@ inline void player(Observation& s, PlayerObject* p) {
     for (auto const& [button, down] : p->m_holdingButtons) { s.add(button); s.add(down); }
 }
 
-inline Observation capture(GJBaseGameLayer& layer, std::uint64_t seq, bool half) {
+inline Observation capture(GJBaseGameLayer& layer, std::uint64_t seq, bool half, bool includePlayers = true) {
     Observation s;
     s.sequence = seq;
     s.step = layer.m_currentStep;
@@ -121,7 +121,7 @@ inline Observation capture(GJBaseGameLayer& layer, std::uint64_t seq, bool half)
     s.add(game.m_tintEffectInstances.size()); s.add(game.m_sfxTriggerStates.size());
     s.add(layer.m_randomSeed); s.add(layer.m_replayRandSeed);
     s.add(layer.m_isPlatformer); s.add(layer.m_levelEndAnimationStarted);
-    player(s, layer.m_player1); player(s, layer.m_player2);
+    if (includePlayers) { player(s, layer.m_player1); player(s, layer.m_player2); }
     s.add(layer.m_queuedButtons.size());
     if (layer.m_queuedButtons.size() > inputLimit) s.bounded = false;
     else for (auto const& q : layer.m_queuedButtons) {
