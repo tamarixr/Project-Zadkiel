@@ -5,7 +5,7 @@
   },
   "id": "tamarixr.zadkiel",
   "name": "Zadkiel",
-  "version": "v0.1.0-alpha.6",
+  "version": "v0.1.0-alpha.7",
   "developer": "angel",
   "description": "Experimental practice-mode input prediction and physics audit.",
   "settings": {
@@ -130,6 +130,12 @@
       "description": "Test native player checkpoint restoration and rollback in small static cube practice levels. With timing tests off, try a same-state restore; historical candidates are previewed and rolled back.",
       "type": "bool",
       "default": false
+    },
+    "correction-popups": {
+      "name": "Correction popups",
+      "description": "Show the original press's negative tick offset when an adaptive correction is delivered.",
+      "type": "bool",
+      "default": true
     }
   }
 }

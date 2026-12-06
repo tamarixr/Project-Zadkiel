@@ -73,3 +73,7 @@ The log records restore_transaction. Result 1 is a verified preview rollback, 2 
 Alpha.5 failed native compilation because the trajectory header was missing the Geode namespace. Alpha.6 fixes that error and adds standalone transaction tests; Windows build and in-game restoration remain unverified.
 
 The roundtrip is attempted at a sampled ordinary command boundary once per attempt after a completed test. World validation includes the inactive second player, collision-log counts, queue timestamps and object identity. These checks do not compare every native collision-log entry or all object caches. A failed backup capture or unverified rollback disables the session's predictor.
+
+## Correction popups
+
+A small `-N` appears near the player after an adaptive press is delivered on its scheduled ordinary command. N is the number of commands the raw press was early relative to the chosen timing. One is green, two yellow, three orange, and four or more red. The label scales up, rises and fades. Fixed-delay tests, releases, rejected predictions and flushed inputs do not show a popup. The popup reports delivered timing, not a confirmed avoided death. Only the latest eligible press in a rendered frame is shown. Disable Correction popups in Geode settings to hide it.

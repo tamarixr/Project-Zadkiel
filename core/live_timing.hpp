@@ -36,6 +36,8 @@ struct DeferredButton {
     std::uint64_t due{};
     int button{};
     bool down{}, player1{};
+    std::uint64_t raw{};
+    bool predicted{};
 };
 class DelayQueue {
     std::array<DeferredButton, 64> events{};

@@ -11,6 +11,7 @@
 #include "ghost_prediction.hpp"
 #include "historical_replay.hpp"
 #include "trajectory_audit.hpp"
+#include "correction_popup.hpp"
 #include <Geode/binding/UILayer.hpp>
 #include <Geode/binding/RingObject.hpp>
 #include <Geode/modify/PlayerObject.hpp>
@@ -26,6 +27,7 @@ namespace ghost = zadkiel::ghost;
 namespace historical = zadkiel::historical;
 namespace restoration = zadkiel::restore;
 namespace trajectory = zadkiel::trajectory;
+namespace feedback = zadkiel::feedback;
 namespace {
     Hook* frameHook = nullptr;
     Hook* commandHook = nullptr;
@@ -39,6 +41,8 @@ namespace {
     thread_local bool reported = false, inCommand = false, inQueue = false;
     thread_local bool eligible = false, injecting = false;
     thread_local unsigned shiftedDelay = 0;
+    thread_local unsigned commandPopup = 0;
+    thread_local unsigned framePopup = 0;
     thread_local bool restorationTested = false;
     thread_local bool playerUpdated = false;
     thread_local unsigned predictions = 0, corrections = 0, rawFallbacks = 0;
@@ -102,13 +106,20 @@ namespace {
             }
             log::info("[Zadkiel] delay_deliver cmd={} due={} button={} down={}",
                 sequence, event.due, event.button, static_cast<int>(event.down));
+            auto epoch = audit::epoch;
+            bool show = zadkiel::showCorrection(event.predicted, event.down, inCommand && eligible,
+                due != all, event.raw, event.due, sequence);
             deliver(layer, event.button, event.down, event.player1);
+            if (show && epoch == audit::epoch && canDeliver(layer) && eligible)
+                commandPopup = static_cast<unsigned>(event.due - event.raw);
         });
     }
     void cancel(GJBaseGameLayer& layer, bool flushInputs) {
         historical::clear();
         trajectory::check.reset();
         restorationTested = false;
+        commandPopup = framePopup = 0;
+        if (auto* play = PlayLayer::get(); play && active(&layer)) feedback::clear(*play);
         bool held = scriptHeld;
         eligible = scriptArmed = scriptHeld = false;
         shiftedDelay = 0;
@@ -173,6 +184,9 @@ class $modify(ZadkielTrace, GJBaseGameLayer) {
         GJBaseGameLayer::update(dt);
         if (active(this)) {
             auto* play = PlayLayer::get();
+            if (!feedback::enabled()) feedback::clear(*play);
+            else if (framePopup) feedback::show(*play, framePopup);
+            framePopup = 0;
             auto* ui = play->m_uiLayer;
             if (ui) {
                 auto* node = ui->getChildByTag(overlayTag);
@@ -231,6 +245,7 @@ class $modify(ZadkielTrace, GJBaseGameLayer) {
                     timingEnabled() && !scriptTest() && isPlayer1 && button == 1 &&
                     (!m_gameState.m_isDualMode || !delayTest());
                 unsigned delay = 0;
+                bool predicted = false;
                 if (canShift) {
                     if (!pending.empty()) {
                         if (!down) delay = shiftedDelay;
@@ -250,10 +265,13 @@ class $modify(ZadkielTrace, GJBaseGameLayer) {
                         }
                         log::info("[Zadkiel] prediction cmd={} down={} status={} delay={} tried={}",
                             sequence, static_cast<int>(down), static_cast<int>(result.status), result.delay, result.tried);
-                        if (result.status == zadkiel::PredictionStatus::corrected) delay = result.delay;
+                        if (result.status == zadkiel::PredictionStatus::corrected) {
+                            delay = result.delay;
+                            predicted = true;
+                        }
                     }
                 }
-                if (delay && pending.push({sequence + delay, button, down, isPlayer1})) {
+                if (delay && pending.push({sequence + delay, button, down, isPlayer1, sequence, predicted})) {
                     historical::clear();
                     shiftedDelay = down ? delay : 0;
                     log::info("[Zadkiel] delay_request cmd={} due={} button={} down={}",
@@ -287,6 +305,7 @@ class $modify(ZadkielTrace, GJBaseGameLayer) {
         auto seq = sequence;
         auto index = m_gameState.m_commandIndex;
         auto epoch = audit::epoch;
+        commandPopup = 0;
         inCommand = true;
         playerUpdated = false;
         eligible = commandClock.begin(index, dt, isHalfTick, m_gameState.m_timeWarp);
@@ -326,6 +345,7 @@ class $modify(ZadkielTrace, GJBaseGameLayer) {
         GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
         inCommand = false;
         if (!active(this) || epoch != audit::epoch) {
+            commandPopup = framePopup = 0;
             trajectory::check.reset();
             commandClock.reset();
             eligible = false;
@@ -343,6 +363,9 @@ class $modify(ZadkielTrace, GJBaseGameLayer) {
             historical::clear();
             if (!pending.empty() || scriptHeld) cancel(*this, canDeliver(*this));
         }
+        if (full && commandPopup && canDeliver(*this))
+            framePopup = commandPopup;
+        commandPopup = 0;
         if (seq <= traceLimit() && audit::ready())
             audit::record(*this, seq, index, isHalfTick, full);
     }

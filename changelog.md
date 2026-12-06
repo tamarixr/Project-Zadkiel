@@ -19,3 +19,4 @@
 - Add native player restoration and rollback tests.
 - Preview historical candidate states without committing the live timeline.
 - Fix trajectory audit compilation.
+- Show animated, color-coded tick offsets for delivered adaptive press corrections.
