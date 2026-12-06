@@ -24,3 +24,6 @@
 - Filter local collision batches instead of rejecting unrelated level objects.
 - Show why adaptive inputs were bypassed.
 - Allow adaptive early correction in normal mode.
+- Add a custom control panel to the main and pause menus.
+- Add five presets, three saved profiles and direct timing controls.
+- Show delivered correction statistics and bypass reasons in the panel.

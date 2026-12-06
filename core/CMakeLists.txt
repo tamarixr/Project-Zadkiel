@@ -20,3 +20,6 @@ add_test(NAME restore COMMAND zadkiel-restore-test)
 
 add_executable(zadkiel-feedback-test ../tests/correction_feedback.cpp)
 add_test(NAME feedback COMMAND zadkiel-feedback-test)
+
+add_executable(zadkiel-presets-test ../tests/presets.cpp)
+add_test(NAME presets COMMAND zadkiel-presets-test)

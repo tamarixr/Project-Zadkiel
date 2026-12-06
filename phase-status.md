@@ -111,3 +111,7 @@ Adaptive prediction no longer rejects the entire level based on unrelated distan
 ## Alpha.9
 
 Adaptive early correction is available in normal and practice mode. Fixed-delay, scripted checkpoint, historical replay and native restoration tests remain practice-only. Platformer, unsupported geometry, unsupported player states and nonstandard physics steps still bypass correction. Corrected runs are assisted runs. Alpha.8 passed Windows CI; alpha.9 has not been runtime-tested.
+
+## Alpha.10 control panel
+
+Open Zadkiel from the main menu or pause menu. Timing has five presets and three saved profile slots. Profiles include the enabled flag, early window, horizon, budget and five compatibility toggles. Loading a profile turns off fixed-delay, scripted input and the trajectory requirement; other diagnostic settings remain unchanged. The compatibility page edits the same Geode settings used by the predictor. Diagnostics shows session input/probe/delivery counts, the last bypass reason, mean and largest delivered correction, trajectory matches and the audit toggles. The panel saves changes through Geode. No preset is benchmarked against Afterflow. The Wide preset increases search cost and can exhaust the budget. The UI is not a new physics engine; late correction and death rescue remain unfinished.

@@ -12,6 +12,9 @@
 #include "historical_replay.hpp"
 #include "trajectory_audit.hpp"
 #include "correction_popup.hpp"
+#include "control_panel.hpp"
+#include <Geode/modify/PauseLayer.hpp>
+#include <Geode/modify/MenuLayer.hpp>
 #include <Geode/binding/UILayer.hpp>
 #include <Geode/binding/RingObject.hpp>
 #include <Geode/modify/PlayerObject.hpp>
@@ -59,7 +62,8 @@ namespace {
     thread_local float playerDt = 0.f;
     thread_local bool insidePlayerUpdate = false;
     thread_local char const* inputStatus = "waiting for input";
-    thread_local unsigned intercepted = 0, deliveredCorrections = 0;
+    thread_local unsigned intercepted = 0, deliveredCorrections = 0, largestCorrection = 0;
+    thread_local std::uint64_t totalCorrectionTicks = 0;
     constexpr auto all = std::numeric_limits<std::uint64_t>::max();
 
     bool enabled(Hook* hook) { return hook && hook->isEnabled(); }
@@ -140,6 +144,8 @@ namespace {
             if (show && epoch == audit::epoch && canDeliver(layer)) {
                 framePopup = static_cast<unsigned>(event.due - event.raw);
                 ++deliveredCorrections;
+                totalCorrectionTicks += framePopup;
+                largestCorrection = std::max(largestCorrection, framePopup);
                 log::info("[Zadkiel] adaptive_delivered tick={} offset={}", playerTick, framePopup);
             }
         });
@@ -250,6 +256,27 @@ namespace {
         }
     }
 }
+
+zadkiel::panel::Stats zadkiel::panel::readStats() {
+    return {intercepted,predictions,deliveredCorrections,rawFallbacks,
+        trajectory::check.matched,trajectory::check.mismatched,largestCorrection,
+        totalCorrectionTicks,playerDt,inputStatus};
+}
+
+class $modify(ZadkielPausePanel, PauseLayer) {
+    void customSetup() {
+        PauseLayer::customSetup();
+        zadkiel::panel::attach(this);
+    }
+};
+
+class $modify(ZadkielMenuPanel, MenuLayer) {
+    bool init() {
+        if (!MenuLayer::init()) return false;
+        zadkiel::panel::attach(this);
+        return true;
+    }
+};
 
 class $modify(ZadkielTrace, GJBaseGameLayer) {
     static void onModify(auto& self) {
