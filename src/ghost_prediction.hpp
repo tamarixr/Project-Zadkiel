@@ -12,6 +12,7 @@
 #include <Geode/binding/RingObject.hpp>
 #include <Geode/binding/LevelSettingsObject.hpp>
 #include <cstdint>
+#include <string_view>
 #include "native_snapshot.hpp"
 #include "../core/prediction.hpp"
 
@@ -33,6 +34,9 @@ struct ObjectState {
 static std::vector<ObjectState> journal;
 inline thread_local bool interactions = false;
 inline thread_local bool slopes = false, portals = false;
+inline thread_local bool localCollision = false;
+inline thread_local float tickDt = 1.f / 240.f;
+inline thread_local char const* reason = "not evaluated";
 static std::vector<GameObject*> boundaries;
 inline thread_local unsigned ghostChildren = 0;
 inline unsigned setting(char const* key, unsigned lo, unsigned hi) {
@@ -114,6 +118,8 @@ inline bool supportedPlayer(PlayerObject* p, bool extended) {
         (interactions || !p->m_touchingRings || !p->m_touchingRings->count());
 }
 inline void configure(bool staticOnly = false) {
+    localCollision = false;
+    tickDt = 1.f / 240.f;
     interactions = !staticOnly && Mod::get()->getSettingValue<bool>("basic-interactions");
     slopes = !staticOnly && Mod::get()->getSettingValue<bool>("static-slopes");
     portals = !staticOnly && Mod::get()->getSettingValue<bool>("portal-boundaries");
@@ -123,16 +129,22 @@ inline bool supported(PlayLayer& play, Clock::time_point deadline) {
     dual = play.m_gameState.m_isDualMode;
     bool extended = Mod::get()->getSettingValue<bool>("extended-modes");
     if (play.m_isPlatformer || !supportedPlayer(play.m_player1, extended) ||
-        (dual && (!linkedDual(play) || !supportedPlayer(play.m_player2, extended))) ||
-        !play.m_objects || play.m_objects->count() > 2048 ||
-        !play.m_gameState.m_moveEffectInstances.empty() || !play.m_gameState.m_rotateEffectInstances.empty() ||
-        !play.m_gameState.m_scaleEffectInstances.empty()) return false;
+        (dual && (!linkedDual(play) || !supportedPlayer(play.m_player2, extended)))) {
+        reason = "unsupported player state"; return false;
+    }
+    if (!play.m_objects) { reason = "no level objects"; return false; }
+    if (!play.m_gameState.m_moveEffectInstances.empty() || !play.m_gameState.m_rotateEffectInstances.empty() ||
+        !play.m_gameState.m_scaleEffectInstances.empty()) {
+        reason = "active dynamic effects"; return false;
+    }
+    if (localCollision) return true;
+    if (play.m_objects->count() > 2048) { reason = "static audit object limit"; return false; }
     for (auto* object : CCArrayExt<GameObject*>(play.m_objects)) {
-        if (Clock::now() >= deadline || !object) return false;
+        if (Clock::now() >= deadline || !object) { reason = "static audit scan failed"; return false; }
         if (portals && portalType(object)) {
             if (boundaries.size() >= 128) return false;
             boundaries.push_back(object);
-        } else if (!allowed(object)) return false;
+        } else if (!allowed(object)) { reason = "unsupported static audit object"; return false; }
     }
     return true;
 }
@@ -374,6 +386,12 @@ inline void copy(PlayerObject& dst, PlayerObject& src) {
     dst.m_slopeCenterOffset = src.m_slopeCenterOffset;
     dst.m_slopeIsDownhill = src.m_slopeIsDownhill;
     dst.m_collidingBetweenSteps = src.m_collidingBetweenSteps;
+    dst.m_width = src.m_width;
+    dst.m_height = src.m_height;
+    dst.m_lastPosition = src.m_lastPosition;
+    dst.m_platformerXVelocity = src.m_platformerXVelocity;
+    dst.m_holdingLeft = src.m_holdingLeft;
+    dst.m_holdingRight = src.m_holdingRight;
     dst.m_isOutOfBounds = src.m_isOutOfBounds;
     if (interactions && src.m_touchingRings && src.m_touchingRings->count()) {
         if (!dst.m_touchingRings || dst.m_touchingRings == src.m_touchingRings) {
@@ -393,7 +411,7 @@ inline void clearCollisions(PlayerObject& p) {
         if (log) log->removeAllObjects();
 }
 inline Probe step(PlayLayer& play) {
-    constexpr float dt = 1.f / 240.f;
+    const float dt = tickDt;
     if (!player || (dual && !player2)) return Probe::unavailable;
     for (auto* p : {player, dual ? player2 : nullptr}) {
         if (!p) continue;
@@ -411,7 +429,7 @@ inline Probe step(PlayLayer& play) {
             if (dead || unsupported) break;
         }
     }
-    if (unsupported) return Probe::unavailable;
+    if (unsupported) { if (reason == std::string_view("candidate simulation")) reason = "unsupported simulation callback"; return Probe::unavailable; }
     if (dead || player->m_isDead || player->m_isOutOfBounds ||
         (dual && (player2->m_isDead || player2->m_isOutOfBounds))) return Probe::dies;
     return Probe::survives;
@@ -424,9 +442,9 @@ inline bool copyPlayers(PlayLayer& play) {
 }
 inline Probe run(PlayLayer& play, bool down, unsigned delay, unsigned horizon, Clock::time_point deadline) {
     Scope scope;
-    if (!copyPlayers(play)) return Probe::unavailable;
+    if (!copyPlayers(play)) { reason = "ghost creation or state copy failed"; return Probe::unavailable; }
     for (unsigned tick = 0; tick < delay+horizon; ++tick) {
-        if (Clock::now() >= deadline) return Probe::unavailable;
+        if (Clock::now() >= deadline) { reason = "simulation budget"; return Probe::unavailable; }
         if (tick == delay) {
             for (auto* p : {player, dual ? player2 : nullptr}) {
                 if (!p) continue;
@@ -442,25 +460,32 @@ inline Probe run(PlayLayer& play, bool down, unsigned delay, unsigned horizon, C
     }
     return Probe::survives;
 }
-inline Prediction evaluate(PlayLayer& play, bool down, unsigned preferred = 0) {
+inline Prediction evaluate(PlayLayer& play, bool down, unsigned preferred = 0, float dt = 1.f / 240.f) {
     Prediction result;
-    if (failed || running || !guardsReady()) return result;
+    reason = "prediction disabled";
+    if (failed || running) return result;
+    if (!guardsReady()) { reason = "missing or inactive simulation guard"; return result; }
     auto deadline = Clock::now() + budget();
     configure();
+    localCollision = true;
+    tickDt = dt;
     try {
         if (!supported(play, deadline)) return result;
-        auto before = audit::capture(play, 0, false);
+        auto before = audit::capture(play, 0, false, true, 2048);
         auto jumps = play.m_jumps;
         auto attempts = play.m_attempts;
         auto recordSeed = play.m_recordSeed;
-        if (!before.bounded || Clock::now() >= deadline) return result;
+        if (!before.bounded) { reason = "world observation limit"; return result; }
+        if (Clock::now() >= deadline) { reason = "initial capture budget"; result.status = PredictionStatus::budget; return result; }
+        reason = "candidate simulation";
         result = predict(earlyWindow(), horizon(), deadline - Clock::now(), [&](unsigned delay, unsigned horizon, auto limit) {
             auto outcome = run(play, down, delay, horizon, limit);
             if (player) player->stopAllActions();
-            auto after = audit::capture(play, 0, false);
+            auto after = audit::capture(play, 0, false, true, 2048);
             if (!after.bounded || after.words != before.words || after.command != before.command ||
                 after.step != before.step || play.m_jumps != jumps || play.m_attempts != attempts || play.m_recordSeed != recordSeed) {
                 failed = true;
+                reason = "live state changed";
                 log::error("[Zadkiel] prediction disabled: live observation changed during ghost simulation");
                 return Probe::unavailable;
             }
@@ -468,6 +493,7 @@ inline Prediction evaluate(PlayLayer& play, bool down, unsigned preferred = 0) {
         }, preferred);
     } catch (...) {
         failed = true;
+        reason = "native simulation exception";
         log::error("[Zadkiel] prediction disabled: ghost simulation failed");
         return {};
     }

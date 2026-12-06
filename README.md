@@ -77,3 +77,9 @@ The roundtrip is attempted at a sampled ordinary command boundary once per attem
 ## Correction popups
 
 A small `-N` appears near the player after an adaptive press is delivered on its scheduled ordinary command. N is the number of commands the raw press was early relative to the chosen timing. One is green, two yellow, three orange, and four or more red. The label scales up, rises and fades. Fixed-delay tests, releases, rejected predictions and flushed inputs do not show a popup. The popup reports delivered timing, not a confirmed avoided death. Only the latest eligible press in a rendered frame is shown. Disable Correction popups in Geode settings to hide it.
+
+## Alpha.8
+
+Afterflow's direct handleButton interception and real PlayerObject::update delivery clock replace the command-loop requirements for adaptive early correction. Fixed-delay diagnostics and historical replay retain the command clock. Adaptive correction uses the most recently observed ordinary player update delta. Mid-update inputs, nonstandard step rates and time warp bypass correction. Enable the prediction overlay to see intercepted inputs, probes, delivered corrected presses and the last bypass reason. The log records adaptive bypass, adaptive and adaptive_delivered messages.
+
+Adaptive prediction no longer rejects the entire level based on unrelated distant objects or total object count. It filters native collision batches, aborts on contact with unsupported objects and rejects active move/rotate/scale effects. This is a local collision approximation, not simulation of arbitrary trigger timelines; practice mode only. The prediction still requires the full configured horizon and preserves the original held input assumption. The snapshot audit format is unchanged; the adaptive in-memory observation limit is increased to 2048 active objects. Historical and transaction tests still use their stricter bounds. No in-game validation of these changes has been performed.

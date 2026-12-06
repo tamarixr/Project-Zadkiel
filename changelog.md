@@ -20,3 +20,6 @@
 - Preview historical candidate states without committing the live timeline.
 - Fix trajectory audit compilation.
 - Show animated, color-coded tick offsets for delivered adaptive press corrections.
+- Intercept adaptive clicks directly and deliver corrections from real player updates.
+- Filter local collision batches instead of rejecting unrelated level objects.
+- Show why adaptive inputs were bypassed.

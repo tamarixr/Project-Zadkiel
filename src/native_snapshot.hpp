@@ -102,7 +102,7 @@ inline void player(Observation& s, PlayerObject* p) {
     for (auto const& [button, down] : p->m_holdingButtons) { s.add(button); s.add(down); }
 }
 
-inline Observation capture(GJBaseGameLayer& layer, std::uint64_t seq, bool half, bool includePlayers = true) {
+inline Observation capture(GJBaseGameLayer& layer, std::uint64_t seq, bool half, bool includePlayers = true, std::size_t maxObjects = objectLimit) {
     Observation s;
     s.sequence = seq;
     s.step = layer.m_currentStep;
@@ -130,7 +130,7 @@ inline Observation capture(GJBaseGameLayer& layer, std::uint64_t seq, bool half,
     s.add(layer.m_activeObjectsCount);
     s.add(layer.m_activeObjectsIndex);
     auto count = layer.m_activeObjectsCount;
-    if (count < 0 || static_cast<std::size_t>(count) > objectLimit ||
+    if (count < 0 || static_cast<std::size_t>(count) > maxObjects ||
         static_cast<std::size_t>(count) > layer.m_activeObjects.size()) {
         s.bounded = false;
     } else {

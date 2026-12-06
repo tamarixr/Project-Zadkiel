@@ -49,6 +49,21 @@ int main() {
     queue.drain(8, [&](auto){ queue.clear(); });
     CHECK(queue.empty());
 
+    out.clear();
+    std::uint64_t playerTick = 100;
+    auto raw = playerTick + 1;
+    CHECK(queue.push({raw+3,1,true,true,raw,true}));
+    CHECK(queue.push({raw+5,1,false,true,raw+2,false}));
+    while (playerTick < raw+3) {
+        queue.drain(++playerTick,deliver);
+        CHECK(out.size() == (playerTick == raw+3 ? 1u : 0u));
+    }
+    CHECK(out.front().raw == raw && out.front().due == raw+3 && out.front().predicted);
+    queue.drain(++playerTick,deliver);
+    CHECK(out.size()==1);
+    queue.drain(++playerTick,deliver);
+    CHECK(out.size()==2 && !out.back().down && queue.empty());
+
     auto path = std::filesystem::temp_directory_path() / "zadkiel-audit-test.bin";
     {
         AuditWriter writer;
