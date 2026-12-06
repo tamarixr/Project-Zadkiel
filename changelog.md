@@ -23,3 +23,4 @@
 - Intercept adaptive clicks directly and deliver corrections from real player updates.
 - Filter local collision batches instead of rejecting unrelated level objects.
 - Show why adaptive inputs were bypassed.
+- Allow adaptive early correction in normal mode.

@@ -2,7 +2,7 @@
 
 Experimental click timing mod for Geometry Dash 2.2091, Geode 6.1.0, Windows x64.
 
-The game mod traces physics commands and input queues. It does not predict survival or prevent deaths. An optional one-step delay test changes jump timing in practice mode. The separate timing core can search for corrected inputs using a test simulator. It has not been connected to the game.
+Zadkiel predicts early input corrections with native ghost physics and delivers delayed inputs. Prediction is experimental. Late correction and death rescue are not implemented.
 
 ## Build
 
@@ -40,7 +40,7 @@ The binary audit is limited to 256 MiB and 60,000 command observations, with 64 
 
 ## Adaptive early correction
 
-Enable Adaptive early correction (experimental), and disable One-step delay test and Scripted checkpoint test. Use a short local cube level with static blocks and spikes, in practice mode. The predictor uses a detached player, native movement and collision checks, and tests offsets 0 through 3 with a 24-command survival horizon. The cooperative search budget is 2 ms. Unsupported geometry, missing guards, budget exhaustion and uncertain results use raw input. The original game is not rewound.
+Enable Adaptive early correction (experimental), and disable One-step delay test and Scripted checkpoint test. Use a short local cube level with static blocks and spikes, in normal or practice mode. The predictor uses a detached player, native movement and collision checks, and tests offsets 0 through 3 with a 24-command survival horizon. The cooperative search budget is 2 ms. Unsupported geometry, missing guards, budget exhaustion and uncertain results use raw input. The original game is not rewound.
 
 This path uses shared level collision data. The object activation journal and live-state audit do not prove full isolation. No native runtime test has been done on this version. Portals, triggers, slopes, dual mode, other gamemodes, time warp and half-step input are not supported. The predictor assumes the last held state remains held after the tested event. Late correction and death rescue are not implemented. Do not treat corrected runs as unassisted completions.
 
@@ -82,4 +82,8 @@ A small `-N` appears near the player after an adaptive press is delivered on its
 
 Afterflow's direct handleButton interception and real PlayerObject::update delivery clock replace the command-loop requirements for adaptive early correction. Fixed-delay diagnostics and historical replay retain the command clock. Adaptive correction uses the most recently observed ordinary player update delta. Mid-update inputs, nonstandard step rates and time warp bypass correction. Enable the prediction overlay to see intercepted inputs, probes, delivered corrected presses and the last bypass reason. The log records adaptive bypass, adaptive and adaptive_delivered messages.
 
-Adaptive prediction no longer rejects the entire level based on unrelated distant objects or total object count. It filters native collision batches, aborts on contact with unsupported objects and rejects active move/rotate/scale effects. This is a local collision approximation, not simulation of arbitrary trigger timelines; practice mode only. The prediction still requires the full configured horizon and preserves the original held input assumption. The snapshot audit format is unchanged; the adaptive in-memory observation limit is increased to 2048 active objects. Historical and transaction tests still use their stricter bounds. No in-game validation of these changes has been performed.
+Adaptive prediction no longer rejects the entire level based on unrelated distant objects or total object count. It filters native collision batches, aborts on contact with unsupported objects and rejects active move/rotate/scale effects. This is a local collision approximation, not simulation of arbitrary trigger timelines. Alpha.9 removes the practice-mode requirement for adaptive correction. The prediction still requires the full configured horizon and preserves the original held input assumption. The snapshot audit format is unchanged; the adaptive in-memory observation limit is increased to 2048 active objects. Historical and transaction tests still use their stricter bounds. No in-game validation of these changes has been performed.
+
+## Alpha.9
+
+Adaptive early correction is available in normal and practice mode. Fixed-delay, scripted checkpoint, historical replay and native restoration tests remain practice-only. Platformer, unsupported geometry, unsupported player states and nonstandard physics steps still bypass correction. Corrected runs are assisted runs. Alpha.8 passed Windows CI; alpha.9 has not been runtime-tested.

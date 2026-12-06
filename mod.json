@@ -5,9 +5,9 @@
   },
   "id": "tamarixr.zadkiel",
   "name": "Zadkiel",
-  "version": "v0.1.0-alpha.8",
+  "version": "v0.1.0-alpha.9",
   "developer": "angel",
-  "description": "Experimental practice-mode input prediction and physics audit.",
+  "description": "Experimental input prediction and physics audit.",
   "settings": {
     "snapshot-audit": {
       "name": "Snapshot audit",
@@ -29,7 +29,7 @@
     },
     "adaptive-early": {
       "name": "Adaptive early correction (experimental)",
-      "description": "Predict presses and releases in supported practice levels. Disable diagnostic input tests first.",
+      "description": "Predict presses and releases in supported normal and practice levels. Disable diagnostic input tests first.",
       "type": "bool",
       "default": false
     },

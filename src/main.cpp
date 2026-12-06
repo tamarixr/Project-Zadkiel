@@ -100,7 +100,7 @@ namespace {
     }
     bool adaptiveLevel(GJBaseGameLayer& layer) {
         return canDeliver(layer) && enabled(buttonHook) && enabled(playerUpdateHook) &&
-            lifecycleReady() && layer.m_isPracticeMode && !layer.m_isPlatformer &&
+            lifecycleReady() && !layer.m_isPlatformer &&
             (!layer.m_gameState.m_isDualMode || ghost::linkedDual(*PlayLayer::get()));
     }
     bool delayTest() { return Mod::get()->getSettingValue<bool>("delay-test"); }
@@ -152,7 +152,7 @@ namespace {
             return false;
         }
         ++intercepted;
-        inputStatus = "unsupported practice level or inactive hook";
+        inputStatus = "unsupported level or inactive hook";
         if (!adaptiveLevel(layer) || insidePlayerUpdate || !ordinaryPlayerDt(playerDt) ||
             !std::isfinite(layer.m_gameState.m_timeWarp) ||
             std::abs(layer.m_gameState.m_timeWarp - 1.f) > 0.000001f) {
@@ -191,7 +191,7 @@ namespace {
                 ++rawFallbacks;
                 if (result.status == zadkiel::PredictionStatus::noSurvivor) {
                     inputStatus = "no surviving candidate";
-                    if (inCommand && inQueue && eligible && !playerUpdated)
+                    if (layer.m_isPracticeMode && inCommand && inQueue && eligible && !playerUpdated)
                         historical::evaluate(*PlayLayer::get(), down);
                 } else if (result.status == zadkiel::PredictionStatus::budget) inputStatus = "prediction budget exhausted";
             }
