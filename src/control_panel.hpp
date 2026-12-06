@@ -87,7 +87,7 @@ inline cocos2d::CCDrawNode* rounded(cocos2d::CCNode* parent,float x,float y,floa
     for(unsigned corner=0;corner<4;++corner)
         for(unsigned i=0;i<8;++i) {
             float angle=(-.5f+corner*.5f+static_cast<float>(i)/14.f)*pi;
-            vertices[corner*8+i]={centers[corner].x+radius*std::cos(angle),
+            vertices[corner*8+i]=cocos2d::CCPoint{centers[corner].x+radius*std::cos(angle),
                 centers[corner].y+radius*std::sin(angle)};
         }
     n->drawPolygon(vertices.data(),static_cast<unsigned>(vertices.size()),rgba(tint),0.f,{0,0,0,0});
